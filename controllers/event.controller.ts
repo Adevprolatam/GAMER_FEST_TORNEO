@@ -1,2 +1,2 @@
 import type { Request, Response } from 'express';
-export const getPublicEvent = (_req: Request, res: Response) => res.json({ success: true, data: { eyebrow: 'PRÓXIMAMENTE', title: 'El evento comienza aquí', description: 'Prepárate para vivir GamerFest 2026.', status: 'UPCOMING' } });
+export const getPublicEvent = (_req: Request, res: Response) => res.json({ success: true, data: { eyebrow: 'PRÓXIMAMENTE', title: 'El evento comienza aquí', description: 'Prepárate para vivir GamerFest 2026.', status: 'UPCOMING', messages: [{ id: 'event-start', text: 'El evento comienza aquí' }, { id: 'event-date', text: 'GamerFest comienza el 07 de diciembre' }] } });
