@@ -47,8 +47,16 @@ export function PublicLayout({ active, onNavigate, onInternalAccess, children })
 }
 
 export function HeroCarousel({ games, onExplore, onOpenGame }) {
-  const featured = games.filter((game) => game.featured).slice(0, 3);
-  const slides = featured.length ? featured : [{ institutional: true, name: 'GAMERFEST 2026', title: 'El juego comienza aquí.', text: 'Descubre las competiciones, conoce a los participantes y sigue cada enfrentamiento.' }];
+  const slides = games.filter((game) => game.media?.banner || game.media?.cover).slice(0, 4).map((game) => ({
+    id: game.id,
+    image: game.media.banner || game.media.cover,
+    subtitle: game.category?.name || 'COMPETENCIA GAMERFEST',
+    title: game.name,
+    text: `${game.category?.name || 'Competencia'} · ${(game.supportedModalities || []).map(modalityName).join(' / ') || 'Modalidad por confirmar'}`,
+    buttonText: 'Ver competencia',
+    slug: game.slug,
+  }));
+  const bannerSlides = slides.length ? slides : [{ institutional: true, id: 'gamerfest-default', name: 'GAMERFEST 2026', title: 'El juego comienza aquí.', text: 'Descubre las competiciones, conoce a los participantes y sigue cada enfrentamiento.', buttonText: 'Explorar juegos' }];
   const [current, setCurrent] = useState(0);
   const [paused, setPaused] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -59,16 +67,16 @@ export function HeroCarousel({ games, onExplore, onOpenGame }) {
     return () => query.removeEventListener?.('change', update);
   }, []);
   useEffect(() => {
-    if (paused || reducedMotion || slides.length < 2) return undefined;
-    const timer = window.setInterval(() => setCurrent((value) => (value + 1) % slides.length), 6500);
+    if (paused || reducedMotion || bannerSlides.length < 2) return undefined;
+    const timer = window.setInterval(() => setCurrent((value) => (value + 1) % bannerSlides.length), 6500);
     return () => window.clearInterval(timer);
-  }, [paused, reducedMotion, slides.length]);
-  const slide = slides[current] || slides[0];
-  const image = gameImage(slide, 'banner');
+  }, [paused, reducedMotion, bannerSlides.length]);
+  const slide = bannerSlides[current] || bannerSlides[0];
+  const image = slide.image || null;
   return <section className={`public-hero ${slide.institutional ? 'institutional' : ''}`} style={image ? { '--hero-image': `url("${image}")` } : undefined} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
-    <div className="hero-content"><span className="eyebrow">{slide.institutional ? slide.name : 'GAMERFEST 2026'}</span><h1>{slide.institutional ? slide.title : slide.name}</h1><p>{slide.institutional ? slide.text : `${slide.category?.name || 'Competencia'} · ${(slide.supportedModalities || []).map(modalityName).join(' / ')}`}</p><button className="button-primary" onClick={() => slide.institutional ? onExplore() : onOpenGame(slide.slug)}>{slide.institutional ? 'Explorar juegos' : 'Ver juego'} <span aria-hidden="true">→</span></button></div>
+    <div className="hero-content"><span className="eyebrow">{slide.subtitle || slide.name}</span><h1>{slide.title}</h1><p>{slide.text}</p><button className="button-primary" onClick={() => slide.institutional ? onExplore() : onOpenGame(slide.slug)}>{slide.buttonText} <span aria-hidden="true">→</span></button></div>
     <div className="hero-side" aria-hidden="true"><span>GF</span><small>2026</small></div>
-    {slides.length > 1 && <div className="hero-controls"><button onClick={() => setCurrent((current - 1 + slides.length) % slides.length)} aria-label="Slide anterior">←</button>{slides.map((item, index) => <button className={index === current ? 'selected' : ''} onClick={() => setCurrent(index)} aria-label={`Mostrar slide ${index + 1}`} key={item.id || index}>{String(index + 1).padStart(2, '0')}</button>)}<button onClick={() => setPaused((value) => !value)} aria-label={paused ? 'Reanudar carrusel' : 'Pausar carrusel'}>{paused ? '▶' : 'Ⅱ'}</button><button onClick={() => setCurrent((current + 1) % slides.length)} aria-label="Slide siguiente">→</button></div>}
+    {bannerSlides.length > 1 && <div className="hero-controls"><button onClick={() => setCurrent((current - 1 + bannerSlides.length) % bannerSlides.length)} aria-label="Slide anterior">←</button>{bannerSlides.map((item, index) => <button className={index === current ? 'selected' : ''} onClick={() => setCurrent(index)} aria-label={`Mostrar slide ${index + 1}`} key={item.id}>{String(index + 1).padStart(2, '0')}</button>)}<button onClick={() => setPaused((value) => !value)} aria-label={paused ? 'Reanudar carrusel' : 'Pausar carrusel'}>{paused ? '▶' : 'Ⅱ'}</button><button onClick={() => setCurrent((current + 1) % bannerSlides.length)} aria-label="Slide siguiente">→</button></div>}
   </section>;
 }
 
