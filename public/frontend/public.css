@@ -52,7 +52,7 @@ html,.public-shell{max-width:100%;overflow-x:hidden}
 *,*::before,*::after{box-sizing:border-box}
 .menu-toggle{display:none}
 .event-breadcrumb{display:flex;align-items:center;justify-content:center;gap:12px;max-width:var(--public-max);margin:0 auto 18px;padding:10px 16px;color:#f4fffc;background:linear-gradient(90deg,#17696a,#0e4d4e);border:1px solid rgba(121,230,194,.35);border-radius:4px;box-shadow:0 5px 18px rgba(0,0,0,.18);font-size:12px}.event-breadcrumb span{color:#a7f5dd;font-size:10px;font-weight:800;letter-spacing:.16em}.event-breadcrumb strong{font-weight:600;color:#fff}
-.event-messages{display:flex;align-items:center;gap:18px}.event-messages strong+strong{padding-left:18px;border-left:1px solid rgba(255,255,255,.28)}
+.event-messages{display:flex;align-items:center;justify-content:center;min-width:280px;overflow:hidden}.event-messages strong{animation:promo-message-in .35s ease both}@keyframes promo-message-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 .event-breadcrumb,.public-hero{width:100vw;max-width:none;margin-left:calc(50% - 50vw);margin-right:calc(50% - 50vw);border-radius:0}
 .event-breadcrumb{margin-top:-22px;margin-bottom:0;border-right:0;border-left:0;box-shadow:none}
 .public-hero{min-height:520px}
