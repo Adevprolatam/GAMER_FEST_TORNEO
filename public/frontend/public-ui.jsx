@@ -82,9 +82,9 @@ export function HeroCarousel({ games, onExplore, onOpenGame }) {
   }, [paused, reducedMotion, bannerSlides.length]);
   const slide = bannerSlides[current] || bannerSlides[0];
   const image = slide.image || null;
-  return <section className={`public-hero ${slide.institutional ? 'institutional' : ''}`} style={image ? { '--hero-image': `url("${image}")` } : undefined} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+  return <section className={`public-hero group ${slide.institutional ? 'institutional' : ''}`} style={image ? { '--hero-image': `url("${image}")` } : undefined} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
     <div className="hero-content"><span className="eyebrow">{slide.subtitle || slide.name}</span><h1>{slide.title}</h1><p>{slide.text}</p><button className="button-primary" onClick={() => { if (slide.institutional) onExplore(); else if (slide.slug) onOpenGame(slide.slug); else if (slide.href) window.location.href = slide.href; }}>{slide.buttonText} <span aria-hidden="true">→</span></button></div>
-    <div className="hero-side" aria-hidden="true"><span>GF</span><small>2026</small></div>
+    <div className="hero-indicators">{bannerSlides.map((item, index) => <button className={index === current ? 'selected' : ''} onClick={() => setCurrent(index)} aria-label={`Mostrar slide ${index + 1}`} key={`indicator-${item.id}`}><span>{String(index + 1).padStart(2, '0')}</span><i /></button>)}</div><div className="hero-side" aria-hidden="true"><span>GF</span><small>2026</small></div>
     {bannerSlides.length > 1 && <div className="hero-controls"><button onClick={() => setCurrent((current - 1 + bannerSlides.length) % bannerSlides.length)} aria-label="Slide anterior">←</button>{bannerSlides.map((item, index) => <button className={index === current ? 'selected' : ''} onClick={() => setCurrent(index)} aria-label={`Mostrar slide ${index + 1}`} key={item.id}>{String(index + 1).padStart(2, '0')}</button>)}<button onClick={() => setPaused((value) => !value)} aria-label={paused ? 'Reanudar carrusel' : 'Pausar carrusel'}>{paused ? '▶' : 'Ⅱ'}</button><button onClick={() => setCurrent((current + 1) % bannerSlides.length)} aria-label="Slide siguiente">→</button></div>}
   </section>;
 }
