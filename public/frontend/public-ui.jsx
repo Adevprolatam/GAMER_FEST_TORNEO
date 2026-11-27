@@ -28,7 +28,10 @@ export function LoadingSkeleton() {
 }
 
 export function PublicNavbar({ active, onNavigate, onInternalAccess }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const navigate = (destination) => { setMenuOpen(false); onNavigate(destination); };
   return <header className="public-navbar">
+    <button className="menu-toggle" onClick={() => setMenuOpen((value) => !value)} aria-label={menuOpen ? 'Cerrar menú' : 'Abrir menú'} aria-expanded={menuOpen}><span /><span /><span /></button>
     <button className="public-brand" onClick={() => onNavigate('home')} aria-label="Ir al inicio de GamerFest">
       <img className="brand-logo" src="/assets/gamerfest-logo.jpg" alt="GamerFest ESPE 2026" />
     </button>
@@ -46,7 +49,7 @@ export function PublicFooter({ onInternalAccess }) {
 }
 
 export function PublicLayout({ active, onNavigate, onInternalAccess, children }) {
-  return <div className="public-shell"><PublicNavbar active={active} onNavigate={onNavigate} onInternalAccess={onInternalAccess} /><main className="public-main">{children}</main><PublicFooter onInternalAccess={onInternalAccess} /></div>;
+  return <div className="public-shell"><PublicNavbar active={active} onNavigate={onNavigate} onInternalAccess={onInternalAccess} /><main className="public-main"><EventBreadcrumb />{children}</main><PublicFooter onInternalAccess={onInternalAccess} /></div>;
 }
 
 export function HeroCarousel({ games, onExplore, onOpenGame }) {
@@ -113,6 +116,7 @@ export function PublicCatalog({ games, categories, loading, error, onOpen }) {
   return <section className="catalog-section" id="public-games"><div className="catalog-heading"><div><span className="eyebrow">CATÁLOGO PÚBLICO</span><h2>Elige tu competencia</h2><p>{loading ? 'Cargando catálogo...' : `${filtered.length} ${filtered.length === 1 ? 'juego disponible' : 'juegos disponibles'}`}</p></div></div>{!loading && !error && <GameFilters categories={availableCategories} query={query} setQuery={setQuery} category={category} setCategory={setCategory} modality={modality} setModality={setModality} />}{loading && <LoadingSkeleton />}{error && <EmptyState title="No pudimos cargar el catálogo">{error}</EmptyState>}{!loading && !error && filtered.length > 0 && <div className="game-grid">{filtered.map((game) => <GameCard game={game} onOpen={onOpen} key={game.id} />)}</div>}{!loading && !error && filtered.length === 0 && <EmptyState title="No encontramos ese juego">Prueba con otro nombre, categoría o modalidad.</EmptyState>}</section>;
 }
 
+function EventBreadcrumb() { const [event, setEvent] = useState(null); useEffect(() => { fetch('/api/v1/public/event').then((response) => response.ok ? response.json() : Promise.reject()).then((body) => setEvent(body.data)).catch(() => setEvent(null)); }, []); if (!event) return null; return <nav className="event-breadcrumb" aria-label="Estado del evento"><span>{event.eyebrow}</span><strong>{event.title}</strong></nav>; }
 export function PublicHome({ games, categories, loading, error, onOpen, onExplore }) {
   return <><HeroCarousel games={games} onExplore={onExplore} onOpenGame={onOpen} /><PublicCatalog games={games} categories={categories} loading={loading} error={error} onOpen={onOpen} /><section className="public-sponsors"><span className="eyebrow">ALIADOS DEL EVENTO</span><h2>La competencia también se juega en equipo.</h2><p>Próximamente conocerás a las marcas que hacen posible GamerFest.</p><div className="sponsor-placeholders"><span>PARTNER</span><span>PARTNER</span><span>PARTNER</span><span>PARTNER</span></div></section></>;
 }
