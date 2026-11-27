@@ -1,0 +1,4 @@
+import { Schema, model } from 'mongoose';
+const BannerHeroSchema = new Schema({ image: { type: String, required: true, trim: true }, publicId: { type: String, default: null }, subtitle: { type: String, required: true, trim: true }, title: { type: String, required: true, trim: true }, description: { type: String, default: '', trim: true }, buttonText: { type: String, required: true, trim: true }, href: { type: String, required: true, trim: true }, visible: { type: Boolean, default: true, index: true }, startDate: { type: Date, required: true, index: true }, endDate: { type: Date, required: true, index: true }, displayOrder: { type: Number, default: 0, min: 0, index: true } }, { timestamps: true, versionKey: false, collection: 'bannerHeroes' });
+BannerHeroSchema.index({ visible: 1, startDate: 1, endDate: 1, displayOrder: 1 });
+export const BannerHeroModel = model('GamerFestBannerHero', BannerHeroSchema);

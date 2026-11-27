@@ -1,0 +1,10 @@
+import type { Request, Response, NextFunction } from 'express';
+import { BannerHeroService } from '../services/banner-hero.service.js';
+import { bannerHeroCreateSchema, bannerHeroIdSchema, bannerHeroQuerySchema, bannerHeroUpdateSchema } from '../validators/banner-hero.validator.js';
+const service = new BannerHeroService();
+export const listActiveBanners = async (_req: Request, res: Response, next: NextFunction) => { try { res.json({ success: true, message: 'Banners hero activos obtenidos correctamente', data: await service.active() }); } catch (e) { next(e); } };
+export const listBanners = async (req: Request, res: Response, next: NextFunction) => { try { res.json({ success: true, message: 'Banners hero obtenidos correctamente', ...(await service.list(bannerHeroQuerySchema.parse(req.query))) }); } catch (e) { next(e); } };
+export const getBanner = async (req: Request, res: Response, next: NextFunction) => { try { res.json({ success: true, data: await service.get(bannerHeroIdSchema.parse(req.params).id) }); } catch (e) { next(e); } };
+export const createBanner = async (req: Request, res: Response, next: NextFunction) => { try { res.status(201).json({ success: true, message: 'Banner hero creado correctamente', data: await service.create(bannerHeroCreateSchema.parse(req.body)) }); } catch (e) { next(e); } };
+export const updateBanner = async (req: Request, res: Response, next: NextFunction) => { try { res.json({ success: true, message: 'Banner hero actualizado correctamente', data: await service.update(bannerHeroIdSchema.parse(req.params).id, bannerHeroUpdateSchema.parse(req.body)) }); } catch (e) { next(e); } };
+export const deleteBanner = async (req: Request, res: Response, next: NextFunction) => { try { await service.remove(bannerHeroIdSchema.parse(req.params).id); res.status(204).send(); } catch (e) { next(e); } };
