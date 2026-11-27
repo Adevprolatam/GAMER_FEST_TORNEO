@@ -10,6 +10,9 @@ const competitionStatus = (competitions = []) => {
 };
 
 const statusLabel = { OPEN: 'Inscripciones abiertas', IN_PROGRESS: 'En vivo', FINISHED: 'Finalizado', CANCELLED: 'Cancelado' };
+const HOODIE_PRICE = '$5';
+const pluralize = (count, singular, plural = `${singular}s`) => `${count} ${count === 1 ? singular : plural}`;
+const capacityState = (count, limit) => { if (limit == null || limit <= 0) return null; const ratio = count / limit; return ratio >= 1 ? 'Cupo lleno' : ratio >= 0.8 ? 'Casi lleno' : 'Inscripciones abiertas'; };
 
 function CategoryIcon({ slug }) {
   const paths = { all: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', shooter: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 5v8m-4-4h8', 'battle-royale': 'm12 3 8 9-8 9-8-9 8-9Z', peleas: 'M6 5h5v5H6zM13 14h5v5h-5zM11 10l2 4', deportes: 'M5 5h14v14H5zM8 12h8M12 8v8', estrategia: 'M5 5h14v14H5zM9 9h6v6H9z', cartas: 'M7 5h10v14H7zM5 8h10v11H5z' };
@@ -27,14 +30,14 @@ export function LoadingSkeleton() {
 export function PublicNavbar({ active, onNavigate, onInternalAccess }) {
   return <header className="public-navbar">
     <button className="public-brand" onClick={() => onNavigate('home')} aria-label="Ir al inicio de GamerFest">
-      <span className="brand-mark">GF</span><span><strong>GAMERFEST</strong><small>ESPOL 2026</small></span>
+      <span className="brand-mark">GF</span><span><strong>GAMERFEST</strong><small>ESPE 2026</small></span>
     </button>
     <nav className="public-nav" aria-label="Navegación pública">
       <button className={active === 'home' ? 'active' : ''} onClick={() => onNavigate('home')}>Inicio</button>
       <button className={active === 'games' || active === 'detail' ? 'active' : ''} onClick={() => onNavigate('games')}>Juegos</button>
       <button className="nav-disabled" aria-disabled="true" title="Resultados disponibles próximamente">Resultados</button>
     </nav>
-    <button className="internal-access" onClick={onInternalAccess}>Login <span aria-hidden="true">↗</span></button>
+    <button className="internal-access" onClick={onInternalAccess}>Ingresar</button>
   </header>;
 }
 
@@ -58,7 +61,7 @@ export function HeroCarousel({ games, onExplore, onOpenGame }) {
     buttonText: 'Ver competencia',
     slug: game.slug,
   }));
-  const slides = apiBanners?.map((banner) => ({ ...banner, id: String(banner._id), image: banner.image, text: banner.description, slug: banner.href?.startsWith('#game/') ? banner.href.slice(6) : null })) || gameSlides;
+  const slides = apiBanners?.map((banner) => ({ ...banner, id: String(banner._id), image: banner.image, title: banner.title?.replace(/^#\s*/, ''), text: banner.title?.toLowerCase().includes('hoodie') ? `Diseño geométrico exclusivo. Reserva el tuyo hoy por solo ${HOODIE_PRICE} y asegura tu talla antes de que se agote la preventa.` : banner.description, slug: banner.href?.startsWith('#game/') ? banner.href.slice(6) : null })) || gameSlides;
   const bannerSlides = slides.length ? slides : [{ institutional: true, id: 'gamerfest-default', name: 'GAMERFEST 2026', title: 'El juego comienza aquí.', text: 'Descubre las competiciones, conoce a los participantes y sigue cada enfrentamiento.', buttonText: 'Explorar juegos' }];
   const [current, setCurrent] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -88,10 +91,13 @@ export function GameCard({ game, onOpen }) {
   const modalities = (game.supportedModalities || []).map(modalityName);
   const isTeam = game.supportedModalities?.length === 1 && game.supportedModalities[0] === 'TEAM';
   const enrollmentCount = isTeam ? game.enrollment?.team : game.enrollment?.individual;
-  const enrollmentUnit = isTeam ? 'equipos' : 'jugadores';
+  const enrollmentUnit = isTeam ? (enrollmentCount === 1 ? 'equipo' : 'equipos') : (enrollmentCount === 1 ? 'jugador' : 'jugadores');
+  const limit = game.registration?.maxParticipants;
+  const progress = limit ? Math.min(100, (enrollmentCount / limit) * 100) : 0;
+  const state = capacityState(enrollmentCount, limit);
   const competition = competitionStatus(game.competitions);
   return <button className="public-game-card" onClick={() => onOpen(game.slug)} aria-label={`Ver detalles de ${game.name}`}>
-    <span className="game-art">{image ? <img src={image} alt="" loading="lazy" /> : <b>{(game.name || 'GF').slice(0, 2).toUpperCase()}</b>}<span className="game-art-label">{game.category?.name || 'Competencia'}</span></span>
+    <span className="game-art">{image ? <img src={image} alt={`Póster de ${game.name}`} loading="lazy" /> : <b>{(game.name || 'GF').slice(0, 2).toUpperCase()}</b>}<span className="game-art-label">{game.category?.name || 'Competencia'}</span></span>
     <span className="game-card-content"><span className="game-card-title">{game.name}</span><span className="game-card-meta">{game.category?.name || 'Categoría por confirmar'} · {modalities.join(' / ') || 'Modalidad por confirmar'}</span><span className="game-card-facts"><span>{enrollmentCount ?? 0} {enrollmentUnit}</span>{game.registration?.maxParticipants != null && <span>Cupo: {game.registration.maxParticipants} {enrollmentUnit}</span>}</span>{competition && <span className={`competition-status ${competition.status === 'IN_PROGRESS' ? 'is-live' : ''}`}>{statusLabel[competition.status] || competition.status}{game.competitions.length > 1 && <small> · {game.competitions.length} competencias</small>}</span>}<span className="game-card-link" aria-hidden="true">→</span></span>
   </button>;
 }
