@@ -30,7 +30,7 @@ export function LoadingSkeleton() {
 export function PublicNavbar({ active, onNavigate, onInternalAccess }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const navigate = (destination) => { setMenuOpen(false); onNavigate(destination); };
-  return <header className="public-navbar">
+  return <header className={`public-navbar ${menuOpen ? 'menu-open' : ''}`}>
     <button className={`menu-toggle ${menuOpen ? 'is-open' : ''}`} onClick={() => setMenuOpen((value) => !value)} aria-label={menuOpen ? 'Cerrar menú' : 'Abrir menú'} aria-expanded={menuOpen}><span /><span /><span /></button>
     <button className="public-brand" onClick={() => onNavigate('home')} aria-label="Ir al inicio de GamerFest">
       <img className="brand-logo" src="/assets/gamerfest-logo.jpg" alt="GamerFest ESPE 2026" />
