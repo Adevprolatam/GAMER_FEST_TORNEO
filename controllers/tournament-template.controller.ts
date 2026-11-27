@@ -1,0 +1,10 @@
+import type { Request, Response, NextFunction } from 'express';
+import { TournamentTemplateService } from '../services/tournament-template.service.js';
+import { templateCreateSchema, templateIdSchema, templateQuerySchema } from '../validators/tournament-template.validator.js';
+const service = new TournamentTemplateService();
+export const listTemplates = async (req: Request, res: Response, next: NextFunction) => { try { res.json({ success: true, message: 'Plantillas obtenidas correctamente', ...(await service.list(templateQuerySchema.parse(req.query))) }); } catch (e) { next(e); } };
+export const getTemplate = async (req: Request, res: Response, next: NextFunction) => { try { res.json({ success: true, message: 'Plantilla obtenida correctamente', data: await service.get(templateIdSchema.parse(req.params).id) }); } catch (e) { next(e); } };
+export const createTemplate = async (req: Request, res: Response, next: NextFunction) => { try { res.status(201).json({ success: true, message: 'Plantilla creada correctamente', data: await service.create(templateCreateSchema.parse(req.body), req.auth!.userId) }); } catch (e) { next(e); } };
+export const updateTemplate = async (req: Request, res: Response, next: NextFunction) => { try { res.json({ success: true, message: 'Plantilla actualizada correctamente', data: await service.update(templateIdSchema.parse(req.params).id, templateCreateSchema.partial().parse(req.body), req.auth!.userId) }); } catch (e) { next(e); } };
+export const validateTemplate = async (req: Request, res: Response, next: NextFunction) => { try { res.json({ success: true, message: 'Validación completada', data: await service.validate(templateIdSchema.parse(req.params).id) }); } catch (e) { next(e); } };
+export const templatesByGame = async (req: Request, res: Response, next: NextFunction) => { try { res.json({ success: true, message: 'Plantillas del juego obtenidas correctamente', data: await service.byGame(String(req.params.id)) }); } catch (e) { next(e); } };

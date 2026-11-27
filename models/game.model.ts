@@ -1,0 +1,3 @@
+export type Game = { id: string; name: string; slug: string; genre: string; modality: 'individual' | 'grupo'; maxParticipants: number | null; active: boolean; registrationCost: number; registrationDeadline: string; totalParticipants: number; totalTeams: number };
+export type GameParticipant = { id: string; registrationId: string; name: string; status: string; paymentStatus: string; eligible: true };
+export type GameTeam = { id: string; registrationId: string; name: string; captain: { id: string; name: string } | null; members: string[] | null; totalMembers: number | null; status: string; paymentStatus: string; eligible: true };

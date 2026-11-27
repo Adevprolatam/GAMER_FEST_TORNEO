@@ -1,0 +1,4 @@
+import type { Request, Response, NextFunction } from 'express';
+import { participantIdSchema, participantQuerySchema } from '../validators/participant.validator.js';
+import { ParticipantService } from '../services/participant.service.js';
+export class ParticipantController { constructor(private readonly service: ParticipantService) {} list = async (req: Request, res: Response, next: NextFunction) => { try { const query = participantQuerySchema.parse(req.query); const result = await this.service.list(query); res.json({ success: true, message: 'Participantes obtenidos correctamente', ...result }); } catch (e) { next(e); } }; get = async (req: Request, res: Response, next: NextFunction) => { try { const data = await this.service.get(participantIdSchema.parse(req.params.id)); res.json({ success: true, message: 'Participante obtenido correctamente', data }); } catch (e) { next(e); } }; registrations = this.get; }

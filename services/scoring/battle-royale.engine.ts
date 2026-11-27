@@ -1,0 +1,1 @@
+import type {ScoringEngineStrategy,ScoreInput,ScoreResult} from './scoring-engine.interface.js'; export class BattleRoyaleEngine implements ScoringEngineStrategy { evaluate({a,b}:ScoreInput):ScoreResult{return {finished:true,winner:a>b?'A':b>a?'B':'DRAW'};} }

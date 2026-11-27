@@ -1,0 +1,128 @@
+import React, { useEffect, useMemo, useState } from 'react';
+
+const modalityName = (value) => value === 'INDIVIDUAL' ? 'Individual' : value === 'TEAM' ? 'Grupal' : value;
+
+const gameImage = (game, preferred = 'cover') => game?.media?.[preferred] || game?.media?.banner || game?.media?.cover || null;
+
+const competitionStatus = (competitions = []) => {
+  const priority = { IN_PROGRESS: 0, OPEN: 1, FINISHED: 2, CANCELLED: 3 };
+  return [...competitions].sort((a, b) => (priority[a.status] ?? 9) - (priority[b.status] ?? 9))[0] ?? null;
+};
+
+const statusLabel = { OPEN: 'Inscripciones abiertas', IN_PROGRESS: 'En vivo', FINISHED: 'Finalizado', CANCELLED: 'Cancelado' };
+
+function CategoryIcon({ slug }) {
+  const paths = { all: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', shooter: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 5v8m-4-4h8', 'battle-royale': 'm12 3 8 9-8 9-8-9 8-9Z', peleas: 'M6 5h5v5H6zM13 14h5v5h-5zM11 10l2 4', deportes: 'M5 5h14v14H5zM8 12h8M12 8v8', estrategia: 'M5 5h14v14H5zM9 9h6v6H9z', cartas: 'M7 5h10v14H7zM5 8h10v11H5z' };
+  return <svg className="category-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={paths[slug] || paths.all} /></svg>;
+}
+
+function EmptyState({ title, children }) {
+  return <div className="empty-state"><span className="empty-mark" aria-hidden="true">—</span><h3>{title}</h3><p>{children}</p></div>;
+}
+
+export function LoadingSkeleton() {
+  return <div className="game-grid" aria-label="Cargando juegos">{[1, 2, 3, 4].map((item) => <div className="game-skeleton" key={item}><span /><div><i /><i /><i /></div></div>)}</div>;
+}
+
+export function PublicNavbar({ active, onNavigate, onInternalAccess }) {
+  return <header className="public-navbar">
+    <button className="public-brand" onClick={() => onNavigate('home')} aria-label="Ir al inicio de GamerFest">
+      <span className="brand-mark">GF</span><span><strong>GAMERFEST</strong><small>ESPOL 2026</small></span>
+    </button>
+    <nav className="public-nav" aria-label="Navegación pública">
+      <button className={active === 'home' ? 'active' : ''} onClick={() => onNavigate('home')}>Inicio</button>
+      <button className={active === 'games' || active === 'detail' ? 'active' : ''} onClick={() => onNavigate('games')}>Juegos</button>
+      <button className="nav-disabled" aria-disabled="true" title="Resultados disponibles próximamente">Resultados</button>
+    </nav>
+    <button className="internal-access" onClick={onInternalAccess}>Login <span aria-hidden="true">↗</span></button>
+  </header>;
+}
+
+export function PublicFooter({ onInternalAccess }) {
+  return <footer className="public-footer"><div><strong>GAMERFEST</strong><span>La competencia empieza aquí.</span></div><div className="footer-links"><span>ESPOL · 2026</span><button onClick={onInternalAccess}>Acceso administrativo</button></div></footer>;
+}
+
+export function PublicLayout({ active, onNavigate, onInternalAccess, children }) {
+  return <div className="public-shell"><PublicNavbar active={active} onNavigate={onNavigate} onInternalAccess={onInternalAccess} /><main className="public-main">{children}</main><PublicFooter onInternalAccess={onInternalAccess} /></div>;
+}
+
+export function HeroCarousel({ games, onExplore, onOpenGame }) {
+  const featured = games.filter((game) => game.featured).slice(0, 3);
+  const slides = featured.length ? featured : [{ institutional: true, name: 'GAMERFEST 2026', title: 'El juego comienza aquí.', text: 'Descubre las competiciones, conoce a los participantes y sigue cada enfrentamiento.' }];
+  const [current, setCurrent] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReducedMotion(query.matches);
+    update(); query.addEventListener?.('change', update);
+    return () => query.removeEventListener?.('change', update);
+  }, []);
+  useEffect(() => {
+    if (paused || reducedMotion || slides.length < 2) return undefined;
+    const timer = window.setInterval(() => setCurrent((value) => (value + 1) % slides.length), 6500);
+    return () => window.clearInterval(timer);
+  }, [paused, reducedMotion, slides.length]);
+  const slide = slides[current] || slides[0];
+  const image = gameImage(slide, 'banner');
+  return <section className={`public-hero ${slide.institutional ? 'institutional' : ''}`} style={image ? { '--hero-image': `url("${image}")` } : undefined} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+    <div className="hero-content"><span className="eyebrow">{slide.institutional ? slide.name : 'GAMERFEST 2026'}</span><h1>{slide.institutional ? slide.title : slide.name}</h1><p>{slide.institutional ? slide.text : `${slide.category?.name || 'Competencia'} · ${(slide.supportedModalities || []).map(modalityName).join(' / ')}`}</p><button className="button-primary" onClick={() => slide.institutional ? onExplore() : onOpenGame(slide.slug)}>{slide.institutional ? 'Explorar juegos' : 'Ver juego'} <span aria-hidden="true">→</span></button></div>
+    <div className="hero-side" aria-hidden="true"><span>GF</span><small>2026</small></div>
+    {slides.length > 1 && <div className="hero-controls"><button onClick={() => setCurrent((current - 1 + slides.length) % slides.length)} aria-label="Slide anterior">←</button>{slides.map((item, index) => <button className={index === current ? 'selected' : ''} onClick={() => setCurrent(index)} aria-label={`Mostrar slide ${index + 1}`} key={item.id || index}>{String(index + 1).padStart(2, '0')}</button>)}<button onClick={() => setPaused((value) => !value)} aria-label={paused ? 'Reanudar carrusel' : 'Pausar carrusel'}>{paused ? '▶' : 'Ⅱ'}</button><button onClick={() => setCurrent((current + 1) % slides.length)} aria-label="Slide siguiente">→</button></div>}
+  </section>;
+}
+
+export function GameCard({ game, onOpen }) {
+  const image = gameImage(game);
+  const modalities = (game.supportedModalities || []).map(modalityName);
+  const isTeam = game.supportedModalities?.length === 1 && game.supportedModalities[0] === 'TEAM';
+  const enrollmentCount = isTeam ? game.enrollment?.team : game.enrollment?.individual;
+  const enrollmentUnit = isTeam ? 'equipos' : 'jugadores';
+  const competition = competitionStatus(game.competitions);
+  return <button className="public-game-card" onClick={() => onOpen(game.slug)} aria-label={`Ver detalles de ${game.name}`}>
+    <span className="game-art">{image ? <img src={image} alt="" loading="lazy" /> : <b>{(game.name || 'GF').slice(0, 2).toUpperCase()}</b>}<span className="game-art-label">{game.category?.name || 'Competencia'}</span></span>
+    <span className="game-card-content"><span className="game-card-title">{game.name}</span><span className="game-card-meta">{game.category?.name || 'Categoría por confirmar'} · {modalities.join(' / ') || 'Modalidad por confirmar'}</span><span className="game-card-facts"><span>{enrollmentCount ?? 0} {enrollmentUnit}</span>{game.registration?.maxParticipants != null && <span>Cupo: {game.registration.maxParticipants} {enrollmentUnit}</span>}</span>{competition && <span className={`competition-status ${competition.status === 'IN_PROGRESS' ? 'is-live' : ''}`}>{statusLabel[competition.status] || competition.status}{game.competitions.length > 1 && <small> · {game.competitions.length} competencias</small>}</span>}<span className="game-card-link" aria-hidden="true">→</span></span>
+  </button>;
+}
+
+export function GameFilters({ categories, query, setQuery, category, setCategory, modality, setModality }) {
+  return <div className="game-filters"><label className="search-field"><span className="sr-only">Buscar juego</span><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar juego" /></label><div className="category-chips" role="group" aria-label="Filtrar por categoría"><button className={category === 'all' ? 'selected' : ''} onClick={() => setCategory('all')}><CategoryIcon slug="all" />Todos</button>{categories.map((item) => <button className={category === item.slug ? 'selected' : ''} onClick={() => setCategory(item.slug)} key={item.slug}><CategoryIcon slug={item.slug} />{item.name}</button>)}</div><div className="modality-filter" role="group" aria-label="Filtrar por modalidad"><button className={modality === 'all' ? 'selected' : ''} onClick={() => setModality('all')}>Todos</button><button className={modality === 'INDIVIDUAL' ? 'selected' : ''} onClick={() => setModality('INDIVIDUAL')}>Individual</button><button className={modality === 'TEAM' ? 'selected' : ''} onClick={() => setModality('TEAM')}>Grupal</button></div></div>;
+}
+
+export function PublicCatalog({ games, categories, loading, error, onOpen }) {
+  const [query, setQuery] = useState(''); const [category, setCategory] = useState('all'); const [modality, setModality] = useState('all');
+  const availableCategories = categories?.length ? categories : [...new Map(games.map((game) => [game.category?.slug, game.category]).filter(([slug, value]) => slug && value)).values()];
+  const filtered = useMemo(() => games.filter((game) => game.name?.toLowerCase().includes(query.toLowerCase().trim())).filter((game) => category === 'all' || game.category?.slug === category).filter((game) => modality === 'all' || game.supportedModalities?.includes(modality)).sort((a, b) => (competitionStatus(a.competitions)?.status === 'IN_PROGRESS' ? 0 : 1) - (competitionStatus(b.competitions)?.status === 'IN_PROGRESS' ? 0 : 1)), [games, query, category, modality]);
+  return <section className="catalog-section" id="public-games"><div className="catalog-heading"><div><span className="eyebrow">CATÁLOGO PÚBLICO</span><h2>Elige tu competencia</h2><p>{loading ? 'Cargando catálogo...' : `${filtered.length} ${filtered.length === 1 ? 'juego disponible' : 'juegos disponibles'}`}</p></div></div>{!loading && !error && <GameFilters categories={availableCategories} query={query} setQuery={setQuery} category={category} setCategory={setCategory} modality={modality} setModality={setModality} />}{loading && <LoadingSkeleton />}{error && <EmptyState title="No pudimos cargar el catálogo">{error}</EmptyState>}{!loading && !error && filtered.length > 0 && <div className="game-grid">{filtered.map((game) => <GameCard game={game} onOpen={onOpen} key={game.id} />)}</div>}{!loading && !error && filtered.length === 0 && <EmptyState title="No encontramos ese juego">Prueba con otro nombre, categoría o modalidad.</EmptyState>}</section>;
+}
+
+export function PublicHome({ games, categories, loading, error, onOpen, onExplore }) {
+  return <><HeroCarousel games={games} onExplore={onExplore} onOpenGame={onOpen} /><PublicCatalog games={games} categories={categories} loading={loading} error={error} onOpen={onOpen} /><section className="public-sponsors"><span className="eyebrow">ALIADOS DEL EVENTO</span><h2>La competencia también se juega en equipo.</h2><p>Próximamente conocerás a las marcas que hacen posible GamerFest.</p><div className="sponsor-placeholders"><span>PARTNER</span><span>PARTNER</span><span>PARTNER</span><span>PARTNER</span></div></section></>;
+}
+
+function ParticipantList({ participants }) {
+  if (!participants?.length) return <EmptyState title="Aún no hay participantes publicados">Cuando existan inscripciones verificadas y autorizadas, aparecerán aquí.</EmptyState>;
+  return <div className="participant-list">{participants.map((participant, index) => <div className="participant-row" key={`${participant.name}-${index}`}><span className="participant-index">{String(index + 1).padStart(2, '0')}</span><strong>{participant.name}</strong><span className="verified-status">Habilitado</span></div>)}</div>;
+}
+
+function TeamList({ teams }) {
+  if (!teams?.length) return <EmptyState title="Los equipos estarán disponibles próximamente">La API pública actual todavía no expone el detalle de equipos para este juego.</EmptyState>;
+  return <div className="team-list">{teams.map((team) => <details className="team-card" key={team.id || team.name}><summary><span><strong>{team.name}</strong><small>{team.totalMembers || team.members?.length || 0} integrantes</small></span><span>Ver integrantes</span></summary><div className="team-members">{(team.members || []).map((member, index) => <span key={`${member}-${index}`}>{typeof member === 'string' ? member : member.name}</span>)}</div></details>)}</div>;
+}
+
+function CompetitionStatus({ competition }) {
+  return <div className="competition-row"><div><strong>{competition.name}</strong><small>{modalityName(competition.modality)} · {competition.scoringSystem}</small></div><span className={`competition-status ${competition.status === 'IN_PROGRESS' ? 'is-live' : ''}`}>{statusLabel[competition.status] || competition.status}</span></div>;
+}
+
+function DetailTabs({ active, onChange, teamMode }) {
+  return <div className="detail-tabs" role="tablist" aria-label="Información del juego"><button className={active === 'info' ? 'selected' : ''} onClick={() => onChange('info')} role="tab" aria-selected={active === 'info'}>Información</button><button className={active === 'participants' ? 'selected' : ''} onClick={() => onChange('participants')} role="tab" aria-selected={active === 'participants'}>{teamMode ? 'Equipos' : 'Participantes'}</button><button className={active === 'matches' ? 'selected' : ''} onClick={() => onChange('matches')} role="tab" aria-selected={active === 'matches'}>Enfrentamientos</button><button className={active === 'ranking' ? 'selected' : ''} onClick={() => onChange('ranking')} role="tab" aria-selected={active === 'ranking'}>Clasificación</button></div>;
+}
+
+export function PublicGameDetail({ game, loading, error, onBack }) {
+  const [tab, setTab] = useState('info'); const modalities = game?.supportedModalities || []; const [mode, setMode] = useState(modalities[0] || 'INDIVIDUAL');
+  useEffect(() => { setTab('info'); setMode(modalities[0] || 'INDIVIDUAL'); }, [game?.slug]);
+  if (loading) return <section className="detail-loading"><div className="detail-skeleton" /><div className="detail-skeleton wide" /></section>;
+  if (!game) return <section className="public-detail"><button className="back-link" onClick={onBack}>← Volver a juegos</button><EmptyState title="No pudimos cargar este juego">{error || 'Regresa al catálogo para seleccionar otra competencia.'}</EmptyState></section>;
+  const teamMode = mode === 'TEAM'; const image = gameImage(game, 'banner');
+  return <section className="public-detail"><button className="back-link" onClick={onBack}>← Volver a juegos</button><div className="detail-hero" style={image ? { '--detail-image': `url("${image}")` } : undefined}><div className="detail-cover" style={gameImage(game) ? { backgroundImage: `url("${gameImage(game)}")` } : undefined}>{!gameImage(game) && <b>{game.name.slice(0, 2).toUpperCase()}</b>}</div><div><span className="eyebrow">{game.category?.name || 'COMPETENCIA'}</span><h1>{game.name}</h1><p>{game.description || 'Consulta la información pública, los participantes habilitados y el estado de esta competencia.'}</p><div className="detail-badges">{modalities.map((item) => <span key={item}>{modalityName(item)}</span>)}</div></div></div><div className="detail-summary"><span><small>Participantes publicados</small><strong>{game.participants?.count ?? 0}</strong></span><span><small>Cupo máximo</small><strong>{game.registration?.maxParticipants ?? '—'}</strong></span><span><small>Inscripción</small><strong>{game.registration?.cost ? `$${game.registration.cost}` : 'Consultar'}</strong></span></div><DetailTabs active={tab} onChange={setTab} teamMode={teamMode} />{modalities.length > 1 && tab === 'participants' && <div className="mode-switch"><span>Mostrar modalidad</span><button className={mode === 'INDIVIDUAL' ? 'selected' : ''} onClick={() => setMode('INDIVIDUAL')}>Individual</button><button className={mode === 'TEAM' ? 'selected' : ''} onClick={() => setMode('TEAM')}>Grupal</button></div>}{tab === 'info' && <div className="detail-panel"><h2>Sobre esta competencia</h2><p>{game.description || 'La información detallada de esta competencia se publicará aquí. Revisa sus modalidades, cupos y estado de inscripción.'}</p><div className="info-grid"><div><small>Modalidad</small><strong>{modalities.map(modalityName).join(' / ') || 'Por confirmar'}</strong></div><div><small>Fecha límite</small><strong>{game.registration?.deadline ? new Date(game.registration.deadline).toLocaleDateString('es-EC') : 'Por confirmar'}</strong></div><div><small>Estado</small><strong>{game.competitions?.length ? 'Competencia publicada' : 'Sin torneo publicado'}</strong></div></div>{game.competitions?.length > 0 && <div className="competitions-panel"><h3>Competencias de este juego</h3>{game.competitions.map((competition) => <CompetitionStatus competition={competition} key={competition.id} />)}</div>}</div>}{tab === 'participants' && <div className="detail-panel"><h2>{teamMode ? 'Equipos habilitados' : 'Participantes habilitados'}</h2>{teamMode ? <TeamList teams={game.teams} /> : <ParticipantList participants={game.participants?.data} />}</div>}{tab === 'matches' && <div className="detail-panel"><EmptyState title="Enfrentamientos próximamente">Los cruces aparecerán cuando el módulo de competición esté habilitado.</EmptyState></div>}{tab === 'ranking' && <div className="detail-panel"><EmptyState title="Clasificación próximamente">La tabla se mostrará cuando existan resultados oficiales publicados.</EmptyState></div>}</section>;
+}

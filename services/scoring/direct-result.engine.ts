@@ -1,0 +1,1 @@
+import type {ScoringEngineStrategy,ScoreInput,ScoreResult} from './scoring-engine.interface.js'; export class DirectResultEngine implements ScoringEngineStrategy { evaluate({a,b}:ScoreInput):ScoreResult{return {finished:a!==b,winner:a>b?'A':b>a?'B':'DRAW'};} }

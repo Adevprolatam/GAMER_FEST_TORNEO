@@ -1,0 +1,1 @@
+import type { UserDocument } from '../models/user.model.js'; declare global { namespace Express { interface Request { auth?: { userId:string; role:'ADMIN'|'JUDGE'; sessionId:string }; user?: UserDocument; } } } export {};

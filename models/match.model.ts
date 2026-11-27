@@ -1,0 +1,7 @@
+import { Schema, model } from 'mongoose';
+import { MatchStatus } from '../enums/match.enum.js';
+const CompetitorSchema = new Schema({ name: { type: String, required: true, trim: true, maxlength: 120 }, score: { type: Number, min: 0, default: null } }, { _id: false });
+const RoundScoreSchema = new Schema({ label: { type: String, required: true, maxlength: 40 }, a: { type: Number, min: 0, default: null }, b: { type: Number, min: 0, default: null } }, { _id: false });
+const MatchSchema = new Schema({ tournamentId: { type: Schema.Types.ObjectId, ref: 'GamerFestTournament', default: null, index: true }, gameSlug: { type: String, required: true, trim: true, index: true }, phase: { type: String, required: true, trim: true, maxlength: 80 }, round: { type: String, default: 'Ronda pendiente', maxlength: 80 }, number: { type: Number, required: true, min: 1 }, format: { type: String, enum: ['BO1','BO3','BO5'], default: 'BO1' }, status: { type: String, enum: MatchStatus, default: 'SCHEDULED', index: true }, sideA: { type: CompetitorSchema, required: true }, sideB: { type: CompetitorSchema, required: true }, winner: { type: String, default: null }, roundScores: { type: [RoundScoreSchema], default: [] }, startsAt: Date, location: { type: String, default: null, maxlength: 120 }, public: { type: Boolean, default: true, index: true } }, { timestamps: true, versionKey: false, collection: 'matches' });
+MatchSchema.index({ gameSlug: 1, public: 1, startsAt: 1 });
+export const MatchModel = model('GamerFestMatch', MatchSchema, 'matches');

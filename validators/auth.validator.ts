@@ -1,0 +1,2 @@
+import { z } from 'zod'; export const loginSchema=z.object({identifier:z.string().trim().min(1),password:z.string().min(8)}); export const refreshSchema=z.object({refreshToken:z.string().min(20)}); export const changePasswordSchema=z.object({currentPassword:z.string().min(8),newPassword:z.string().min(8)});
+export const publicRegisterSchema=z.object({firstName:z.string().trim().min(1).max(80),lastName:z.string().trim().min(1).max(80),username:z.string().trim().min(3).max(40).regex(/^[a-zA-Z0-9_.-]+$/),email:z.string().email(),password:z.string().min(8)});

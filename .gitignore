@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+.env.local
+biznetiq_gamerfest.sql
+*.sql.bak
+docker-compose.override.yml
+node_modules/
+dist/

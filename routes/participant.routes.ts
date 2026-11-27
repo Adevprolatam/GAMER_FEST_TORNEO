@@ -1,0 +1,2 @@
+import { Router } from 'express'; import { ParticipantController } from '../controllers/participant.controller.js'; import { serviceAuth } from '../middlewares/auth.middleware.js';
+export const participantRoutes = (controller: ParticipantController) => { const router = Router(); router.use(serviceAuth); router.get('/', controller.list); router.get('/:id', controller.get); router.get('/:id/registrations', controller.registrations); return router; };

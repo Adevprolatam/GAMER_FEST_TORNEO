@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: gamerfest-backend
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run frontend:build && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_BASE_PATH
+        value: ""
+      - key: MARIADB_API_URL
+        value: https://gamerfestespel.com/registrations-service/api/v1/internal
+      - key: MARIADB_API_KEY
+        sync: false
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DATABASE
+        value: GamerFest
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false

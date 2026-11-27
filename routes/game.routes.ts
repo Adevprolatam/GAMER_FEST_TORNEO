@@ -1,0 +1,2 @@
+import {Router} from 'express'; import {serviceAuth} from '../middlewares/auth.middleware.js'; import {GameController} from '../controllers/game.controller.js';
+export const gameRoutes=(controller:GameController)=>{const router=Router();router.use(serviceAuth);router.get('/',controller.list);router.get('/:identifier/participants',controller.participants);router.get('/:identifier/individual',controller.participants);router.get('/:identifier/teams',controller.teams);router.get('/:identifier/stats',controller.stats);router.get('/:identifier',controller.detail);return router;};

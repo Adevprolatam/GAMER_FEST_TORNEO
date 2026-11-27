@@ -1,0 +1,1 @@
+export type RegistrationRow = { registration_id: bigint; participant_id: bigint; game_id: bigint; game_name: string; genre: string | null; modality: 'individual' | 'grupo'; status: string; payment_status: string; team_id: bigint | null; team_name: string | null };
