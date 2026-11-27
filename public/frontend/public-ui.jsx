@@ -30,7 +30,7 @@ export function LoadingSkeleton() {
 export function PublicNavbar({ active, onNavigate, onInternalAccess }) {
   return <header className="public-navbar">
     <button className="public-brand" onClick={() => onNavigate('home')} aria-label="Ir al inicio de GamerFest">
-      <span className="brand-mark">GF</span><span><strong>GAMERFEST</strong><small>ESPE 2026</small></span>
+      <img className="brand-logo" src="/assets/gamerfest-logo.jpg" alt="GamerFest ESPE 2026" />
     </button>
     <nav className="public-nav" aria-label="Navegación pública">
       <button className={active === 'home' ? 'active' : ''} onClick={() => onNavigate('home')}>Inicio</button>
