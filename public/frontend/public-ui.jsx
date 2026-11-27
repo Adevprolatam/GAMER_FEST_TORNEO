@@ -37,7 +37,7 @@ export function PublicNavbar({ active, onNavigate, onInternalAccess }) {
       <button className={active === 'games' || active === 'detail' ? 'active' : ''} onClick={() => onNavigate('games')}>Juegos</button>
       <button className="nav-disabled" aria-disabled="true" title="Resultados disponibles próximamente">Resultados</button>
     </nav>
-    <button className="internal-access" onClick={onInternalAccess}>Ingresar</button>
+    <button className="internal-access" onClick={onInternalAccess}>Iniciar sesión</button>
   </header>;
 }
 
