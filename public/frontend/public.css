@@ -90,6 +90,22 @@ html,.public-shell{max-width:100%;overflow-x:hidden}
 @media (min-width:640px){.public-footer{padding-top:48px}.footer-main{grid-template-columns:1fr 1fr;gap:32px 48px}.footer-identity{grid-column:1/-1}.footer-nav{grid-column:1}.footer-event{grid-column:2}.footer-bottom{margin-top:40px}}
 @media (min-width:1024px){.footer-main{grid-template-columns:1.5fr 1fr 1fr;gap:48px}.footer-identity{grid-column:auto}.footer-nav,.footer-event{grid-column:auto}.footer-bottom{margin-top:48px}}
 @media (max-width:639px){.public-footer{padding:48px 24px 24px}.footer-main{gap:32px}.footer-logos{gap:16px}.footer-logos img{height:48px;max-width:calc(50% - 8px)}.footer-logos .espe-logo{height:48px}.footer-nav button{min-height:44px}.footer-bottom{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:32px}.footer-bottom span{margin:0}}
+/* Footer final layout: three aligned columns plus an independent bottom bar. */
+.public-footer{box-sizing:border-box;width:100%;max-width:1280px;margin:0 auto;padding:48px 24px 24px}
+.footer-main{display:grid;grid-template-columns:1.5fr 1fr 1fr;align-items:start;gap:48px}
+.footer-identity,.footer-nav,.footer-event{min-width:0}
+.footer-logos{display:flex;align-items:center;gap:16px;margin:0 0 12px}
+.footer-logos img,.footer-logos .espe-logo{width:auto;height:48px;max-width:calc(50% - 8px);padding:0;border:0;border-radius:0;background:none;object-fit:contain}
+.footer-identity>strong,.footer-nav:before,.footer-event>strong{display:block;margin:0 0 12px;color:var(--public-text);font:700 14px 'Space Grotesk',Inter,sans-serif;letter-spacing:.08em;line-height:1.2}
+.footer-identity>span,.footer-event>span{display:block;margin:0}
+.footer-nav{display:flex;flex-direction:column;align-items:stretch;gap:8px}
+.footer-nav:before{content:'NAVEGACIÓN';margin-bottom:4px}
+.footer-nav button{min-height:0;margin:0;padding:0;color:var(--public-muted);background:none;border:0;text-align:left;font-size:13px;line-height:1.5;transition:color .2s ease}
+.footer-nav button:hover{color:var(--public-text)}
+.footer-event{text-align:left}
+.footer-bottom{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;width:100%;margin-top:40px;padding-top:20px;border-top:1px solid rgba(67,91,84,.55);font-size:13px;line-height:1.5;color:rgba(156,180,173,.7)}
+@media (min-width:640px) and (max-width:1023px){.footer-main{grid-template-columns:1fr 1fr;gap:32px 48px}.footer-identity{grid-column:1/-1}.footer-nav,.footer-event{grid-column:auto}.footer-bottom{margin-top:40px}}
+@media (max-width:639px){.public-footer{padding:48px 24px 24px}.footer-main{grid-template-columns:1fr;gap:32px}.footer-identity{grid-column:auto;padding-bottom:0;border-bottom:0}.footer-logos{gap:16px;margin-bottom:12px}.footer-logos img,.footer-logos .espe-logo{height:48px;max-width:calc(50% - 8px)}.footer-nav{gap:8px;padding-bottom:0;border-bottom:0}.footer-nav button{min-height:0;padding:8px 0;line-height:1.5}.footer-nav button:last-child{grid-column:auto}.footer-event{text-align:left}.footer-bottom{margin-top:40px;padding-top:20px;display:flex;flex-direction:column;align-items:flex-start;gap:8px}.footer-bottom span{margin:0}}
 @media (prefers-reduced-motion:reduce){.public-game-card:hover .game-art img,.public-game-card:focus-visible .game-art img{transform:none}.game-card-link{transition:none}}
 /* Public competition states */
 .competitions-panel{margin-top:32px;padding-top:24px;border-top:1px solid var(--public-line)}.competitions-panel h3{margin:0 0 12px;font-size:16px}.competition-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--public-line)}.competition-row strong,.competition-row small{display:block}.competition-row small{margin-top:5px;color:var(--public-muted);font-size:11px}
