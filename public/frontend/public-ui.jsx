@@ -45,12 +45,12 @@ export function PublicNavbar({ active, onNavigate, onInternalAccess }) {
   </header>;
 }
 
-export function PublicFooter({ onInternalAccess }) {
-  return <footer className="public-footer"><div><strong>GAMERFEST</strong><span>La competencia empieza aquí.</span></div><div className="footer-links"><span>ESPOL · 2026</span><button onClick={onInternalAccess}>Acceso administrativo</button></div></footer>;
+export function PublicFooter({ onNavigate, onInternalAccess }) {
+  return <footer className="public-footer"><div className="footer-main"><div className="footer-identity"><div className="footer-logos"><img src="/assets/gamerfest-logo.jpg" alt="GamerFest ESPE 2026" /><img className="espe-logo" src="/assets/logo-espe.png" alt="Universidad de las Fuerzas Armadas ESPE" /></div><strong>GAMERFEST</strong><span>La competencia empieza aquí.</span></div><nav className="footer-nav" aria-label="Enlaces del pie de página"><button onClick={() => onNavigate('home')}>Inicio</button><button onClick={() => onNavigate('games')}>Juegos</button><button onClick={onInternalAccess}>Acceso administrativo</button></nav><div className="footer-event"><strong>GAMERFEST 2026</strong><span>ESPE · Ecuador</span></div></div><div className="footer-bottom"><span>© 2026 GamerFest. Todos los derechos reservados.</span><span>Competencia, comunidad y gaming.</span></div></footer>;
 }
 
 export function PublicLayout({ active, onNavigate, onInternalAccess, children }) {
-  return <div className="public-shell"><PublicNavbar active={active} onNavigate={onNavigate} onInternalAccess={onInternalAccess} /><main className="public-main"><EventBreadcrumb />{children}</main><PublicFooter onInternalAccess={onInternalAccess} /></div>;
+  return <div className="public-shell"><PublicNavbar active={active} onNavigate={onNavigate} onInternalAccess={onInternalAccess} /><main className="public-main"><EventBreadcrumb />{children}</main><PublicFooter onNavigate={onNavigate} onInternalAccess={onInternalAccess} /></div>;
 }
 
 export function HeroCarousel({ games, onExplore, onOpenGame }) {
