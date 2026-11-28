@@ -119,6 +119,25 @@ html,.public-shell{max-width:100%;overflow-x:hidden}
 .internal-access:focus-visible{outline:2px solid var(--public-mint);outline-offset:3px}
 @media (max-width:640px){.public-nav{align-items:stretch;gap:0}.public-nav button.active:after{right:auto;bottom:5px;left:12px;width:28px;height:3px}.public-nav button{transition:color .2s ease,background-color .2s ease}.public-nav button:hover,.public-nav button:focus-visible{background:rgba(121,230,194,.06)}}
 @media (prefers-reduced-motion:reduce){.public-nav button,.internal-access,.public-nav button.active:after{transition:none}}
+/* Footer architecture: the page footer owns the full width; the container owns the layout. */
+.site-footer{width:100%;color:var(--public-muted);font-size:13px}
+.site-footer .footer-container{display:flex;flex-direction:column;width:100%;max-width:1280px;margin-inline:auto;padding:48px 24px 24px;box-sizing:border-box}
+.site-footer .footer-main{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);align-items:start;gap:48px;width:100%}
+.site-footer .footer-main>*{min-width:0}
+.site-footer .footer-brand{display:flex;flex-direction:column;align-items:flex-start;gap:12px;min-width:0}
+.site-footer .footer-logos{display:flex;align-items:center;gap:16px;min-height:48px;margin:0}
+.site-footer .footer-logos img,.site-footer .footer-logos .espe-logo{display:block;width:auto;height:48px;max-width:calc(50% - 8px);padding:0;border:0;border-radius:0;background:none;object-fit:contain}
+.site-footer .footer-brand>strong,.site-footer .footer-navigation>strong,.site-footer .footer-event>strong{display:block;margin:0;color:var(--public-text);font:700 14px/1.2 'Space Grotesk',Inter,sans-serif;letter-spacing:.08em}
+.site-footer .footer-brand>span,.site-footer .footer-event>span{display:block;margin:0;color:#9bb8b0;line-height:1.5}
+.site-footer .footer-brand>span{white-space:nowrap}
+.site-footer .footer-navigation{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
+.site-footer .footer-navigation button{min-height:0;margin:0;padding:0;color:#9bb8b0;background:none;border:0;font-size:13px;line-height:1.5;text-align:left;transition:color .2s ease}
+.site-footer .footer-navigation button:hover,.site-footer .footer-navigation button:focus-visible{color:var(--public-mint)}
+.site-footer .footer-navigation button:focus-visible{outline:2px solid var(--public-mint);outline-offset:4px;border-radius:2px}
+.site-footer .footer-event{text-align:left;min-width:0}
+.site-footer .footer-bottom{display:flex;flex-direction:row;align-items:center;justify-content:space-between;width:100%;box-sizing:border-box;border-top:1px solid rgba(67,91,84,.7);margin-top:40px;padding-top:20px;gap:16px;color:rgba(173,198,190,.78);font-size:13px;line-height:1.5}
+@media (max-width:992px){.site-footer .footer-main{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px}.site-footer .footer-brand{grid-column:1/-1}.site-footer .footer-brand>span,.site-footer .footer-event>span{white-space:normal}}
+@media (max-width:768px){.site-footer .footer-container{padding:48px 24px 24px}.site-footer .footer-main{grid-template-columns:minmax(0,1fr);gap:32px}.site-footer .footer-brand{grid-column:auto}.site-footer .footer-logos{gap:16px}.site-footer .footer-logos img,.site-footer .footer-logos .espe-logo{height:48px;max-width:calc(50% - 8px)}.site-footer .footer-navigation{gap:8px}.site-footer .footer-navigation button{padding:8px 0}.site-footer .footer-bottom{flex-direction:column;align-items:flex-start;gap:12px;margin-top:32px}.site-footer .footer-brand>span,.site-footer .footer-event>span{white-space:normal}}
 /* Footer refactor: desktop proportions are explicit and the lower bar is independent. */
 .public-footer{width:100%;max-width:1280px;margin-inline:auto;padding:48px 24px 24px;overflow:hidden}
 .footer-main{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,3fr) minmax(0,3fr);align-items:start;gap:64px}
