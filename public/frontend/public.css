@@ -119,6 +119,16 @@ html,.public-shell{max-width:100%;overflow-x:hidden}
 .internal-access:focus-visible{outline:2px solid var(--public-mint);outline-offset:3px}
 @media (max-width:640px){.public-nav{align-items:stretch;gap:0}.public-nav button.active:after{right:auto;bottom:5px;left:12px;width:28px;height:3px}.public-nav button{transition:color .2s ease,background-color .2s ease}.public-nav button:hover,.public-nav button:focus-visible{background:rgba(121,230,194,.06)}}
 @media (prefers-reduced-motion:reduce){.public-nav button,.internal-access,.public-nav button.active:after{transition:none}}
+/* Hero interaction and progress states. */
+.public-hero{touch-action:pan-y;user-select:none;-webkit-user-select:none;animation:hero-slide-enter .6s ease both}
+.public-hero .hero-content,.public-hero .hero-indicators,.public-hero .hero-controls{user-select:none;-webkit-user-select:none}
+.hero-indicators i{position:relative;overflow:hidden}
+.hero-indicators i b{position:absolute;inset:0;display:block;transform:scaleX(0);transform-origin:left;background:var(--public-mint);animation:hero-progress 6s linear forwards}
+.hero-indicators button:not(.selected) i b{animation:none;transform:scaleX(0)}
+.hero-paused .hero-indicators button.selected i b{animation-play-state:paused}
+@keyframes hero-progress{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes hero-slide-enter{from{opacity:.72}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.public-hero{animation:none}.hero-indicators i b{animation:none;transform:scaleX(1)}}
 /* Footer architecture: the page footer owns the full width; the container owns the layout. */
 .site-footer{width:100%;color:var(--public-muted);font-size:13px}
 .site-footer .footer-container{display:flex;flex-direction:column;width:100%;max-width:1280px;margin-inline:auto;padding:48px 24px 24px;box-sizing:border-box}

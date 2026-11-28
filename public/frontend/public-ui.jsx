@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 const modalityName = (value) => value === 'INDIVIDUAL' ? 'Individual' : value === 'TEAM' ? 'Grupal' : value;
 
@@ -54,39 +54,46 @@ export function PublicLayout({ active, onNavigate, onInternalAccess, children })
 }
 
 export function HeroCarousel({ games, onExplore, onOpenGame }) {
+  const AUTOPLAY_MS = 6000;
+  const SWIPE_THRESHOLD = 45;
   const [apiBanners, setApiBanners] = useState(null);
+  const [current, setCurrent] = useState(0);
+  const [interacting, setInteracting] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [pageVisible, setPageVisible] = useState(true);
+  const resumeTimerRef = useRef(null);
+  const touchStartRef = useRef(null);
+  const suppressClickRef = useRef(false);
+
   useEffect(() => { let active = true; fetch('/api/v1/banners/hero/active').then((response) => response.ok ? response.json() : Promise.reject(new Error('No se pudieron cargar los banners'))).then((body) => { if (active && Array.isArray(body.data)) setApiBanners(body.data); }).catch(() => { if (active) setApiBanners([]); }); return () => { active = false; }; }, []);
-  const gameSlides = games.filter((game) => game.media?.banner || game.media?.cover).slice(0, 4).map((game) => ({
-    id: game.id,
-    image: game.media.banner || game.media.cover,
-    subtitle: game.category?.name || 'COMPETENCIA GAMERFEST',
-    title: game.name,
-    text: `${game.category?.name || 'Competencia'} · ${(game.supportedModalities || []).map(modalityName).join(' / ') || 'Modalidad por confirmar'}`,
-    buttonText: 'Ver competencia',
-    slug: game.slug,
-  }));
+  const gameSlides = games.filter((game) => game.media?.banner || game.media?.cover).slice(0, 4).map((game) => ({ id: game.id, image: game.media.banner || game.media.cover, subtitle: game.category?.name || 'COMPETENCIA GAMERFEST', title: game.name, text: `${game.category?.name || 'Competencia'} · ${(game.supportedModalities || []).map(modalityName).join(' / ') || 'Modalidad por confirmar'}`, buttonText: 'Ver competencia', slug: game.slug }));
   const slides = apiBanners?.map((banner) => ({ ...banner, id: String(banner._id), image: banner.image, title: banner.title?.replace(/^#\s*/, ''), text: banner.title?.toLowerCase().includes('hoodie') ? `Diseño geométrico exclusivo. Reserva el tuyo hoy por solo ${HOODIE_PRICE} y asegura tu talla antes de que se agote la preventa.` : banner.description, slug: banner.href?.startsWith('#game/') ? banner.href.slice(6) : null })) || gameSlides;
   const bannerSlides = slides.length ? slides : [{ institutional: true, id: 'gamerfest-default', name: 'GAMERFEST 2026', title: 'El juego comienza aquí.', text: 'Descubre las competiciones, conoce a los participantes y sigue cada enfrentamiento.', buttonText: 'Explorar juegos' }];
-  const [current, setCurrent] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(false);
+
   useEffect(() => {
     const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setReducedMotion(query.matches);
-    update(); query.addEventListener?.('change', update);
-    return () => query.removeEventListener?.('change', update);
+    const updateMotion = () => setReducedMotion(query.matches);
+    const updateVisibility = () => setPageVisible(!document.hidden);
+    updateMotion(); updateVisibility(); query.addEventListener?.('change', updateMotion); document.addEventListener('visibilitychange', updateVisibility);
+    return () => { query.removeEventListener?.('change', updateMotion); document.removeEventListener('visibilitychange', updateVisibility); };
   }, []);
-  useEffect(() => {
-    if (paused || reducedMotion || bannerSlides.length < 2) return undefined;
-    const timer = window.setInterval(() => setCurrent((value) => (value + 1) % bannerSlides.length), 6500);
-    return () => window.clearInterval(timer);
-  }, [paused, reducedMotion, bannerSlides.length]);
+  useEffect(() => { setCurrent((value) => Math.min(value, Math.max(0, bannerSlides.length - 1))); }, [bannerSlides.length]);
+  useEffect(() => { if (interacting || reducedMotion || !pageVisible || bannerSlides.length < 2) return undefined; const timer = window.setInterval(() => setCurrent((value) => (value + 1) % bannerSlides.length), AUTOPLAY_MS); return () => window.clearInterval(timer); }, [AUTOPLAY_MS, bannerSlides.length, interacting, pageVisible, reducedMotion]);
+  useEffect(() => () => { if (resumeTimerRef.current) window.clearTimeout(resumeTimerRef.current); }, []);
+
+  const resumeAfterInteraction = () => { setInteracting(true); if (resumeTimerRef.current) window.clearTimeout(resumeTimerRef.current); resumeTimerRef.current = window.setTimeout(() => setInteracting(false), 1400); };
+  const goTo = (index) => { setCurrent((index + bannerSlides.length) % bannerSlides.length); resumeAfterInteraction(); };
+  const changeBy = (offset) => goTo(current + offset);
+  const handleTouchStart = (event) => { if (event.touches.length === 1) { touchStartRef.current = { x: event.touches[0].clientX, y: event.touches[0].clientY }; resumeAfterInteraction(); } };
+  const handleTouchEnd = (event) => { if (!touchStartRef.current || event.changedTouches.length !== 1) return; const touch = event.changedTouches[0]; const deltaX = touch.clientX - touchStartRef.current.x; const deltaY = touch.clientY - touchStartRef.current.y; touchStartRef.current = null; if (Math.abs(deltaX) < SWIPE_THRESHOLD || Math.abs(deltaX) <= Math.abs(deltaY)) return; suppressClickRef.current = true; changeBy(deltaX < 0 ? 1 : -1); window.setTimeout(() => { suppressClickRef.current = false; }, 450); };
+  const handleClickCapture = (event) => { if (suppressClickRef.current) { event.preventDefault(); event.stopPropagation(); suppressClickRef.current = false; } };
   const slide = bannerSlides[current] || bannerSlides[0];
   const image = slide.image || null;
-  return <section className={`public-hero group ${slide.institutional ? 'institutional' : ''}`} style={image ? { '--hero-image': `url("${image}")` } : undefined} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+  const heroClass = `public-hero group ${slide.institutional ? 'institutional' : ''} ${interacting || reducedMotion || !pageVisible ? 'hero-paused' : ''}`;
+  return <section key={slide.id} className={heroClass} style={image ? { '--hero-image': `url("${image}")` } : undefined} aria-roledescription="carousel" aria-label="Banners destacados de GamerFest" onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} onClickCapture={handleClickCapture}>
     <div className="hero-content"><span className="eyebrow">{slide.subtitle || slide.name}</span><h1>{slide.title}</h1><p>{slide.text}</p><button className="button-primary" onClick={() => { if (slide.institutional) onExplore(); else if (slide.slug) onOpenGame(slide.slug); else if (slide.href) window.location.href = slide.href; }}>{slide.buttonText} <span aria-hidden="true">→</span></button></div>
-    <div className="hero-indicators">{bannerSlides.map((item, index) => <button className={index === current ? 'selected' : ''} onClick={() => setCurrent(index)} aria-label={`Mostrar slide ${index + 1}`} key={`indicator-${item.id}`}><span>{String(index + 1).padStart(2, '0')}</span><i /></button>)}</div><div className="hero-side" aria-hidden="true"><span>GF</span><small>2026</small></div>
-    {bannerSlides.length > 1 && <div className="hero-controls"><button onClick={() => setCurrent((current - 1 + bannerSlides.length) % bannerSlides.length)} aria-label="Slide anterior">←</button>{bannerSlides.map((item, index) => <button className={index === current ? 'selected' : ''} onClick={() => setCurrent(index)} aria-label={`Mostrar slide ${index + 1}`} key={item.id}>{String(index + 1).padStart(2, '0')}</button>)}<button onClick={() => setPaused((value) => !value)} aria-label={paused ? 'Reanudar carrusel' : 'Pausar carrusel'}>{paused ? '▶' : 'Ⅱ'}</button><button onClick={() => setCurrent((current + 1) % bannerSlides.length)} aria-label="Slide siguiente">→</button></div>}
+    <div className="hero-indicators">{bannerSlides.map((item, index) => <button className={index === current ? 'selected' : ''} onClick={() => goTo(index)} aria-label={`Mostrar slide ${index + 1}`} key={`indicator-${item.id}`}><span>{String(index + 1).padStart(2, '0')}</span><i><b /></i></button>)}</div><div className="hero-side" aria-hidden="true"><span>GF</span><small>2026</small></div>
+    {bannerSlides.length > 1 && <div className="hero-controls"><button onClick={() => changeBy(-1)} aria-label="Slide anterior">←</button>{bannerSlides.map((item, index) => <button className={index === current ? 'selected' : ''} onClick={() => goTo(index)} aria-label={`Mostrar slide ${index + 1}`} key={item.id}>{String(index + 1).padStart(2, '0')}</button>)}<button onClick={() => { setInteracting((value) => !value); if (resumeTimerRef.current) window.clearTimeout(resumeTimerRef.current); }} aria-label={interacting ? 'Reanudar carrusel' : 'Pausar carrusel'}>{interacting ? '▶' : 'Ⅱ'}</button><button onClick={() => changeBy(1)} aria-label="Slide siguiente">→</button></div>}
   </section>;
 }
 
