@@ -1760,6 +1760,15 @@ input {
   }
 }
 
+.auth-help { margin-top: -6px; color: #91aba4; font-size: 11px; line-height: 1.45; }
+.notyf { z-index: 10000; }
+.notyf__toast { max-width: min(360px, calc(100vw - 28px)); border-radius: 8px; box-shadow: 0 12px 30px rgba(0,0,0,.35); font-family: Inter,system-ui,sans-serif; }
+.notyf__toast--success { background: #17453f; }
+.notyf__toast--error { background: #542b34; }
+.notyf__toast--warning { background: #5a4625; }
+.notyf__toast--info { background: #1b3b4b; }
+@media (max-width: 520px) { .notyf { right: 12px; left: 12px; width: auto; }.notyf__toast { max-width: none; } }
+
 /* Premium authentication experience */
 .auth-page {
   min-height: 100vh;

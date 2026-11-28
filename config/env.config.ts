@@ -24,6 +24,7 @@ const schema = z.object({
   JWT_AUDIENCE: z.string().default('gamerfest-app'),
   ADMIN_FIRST_NAME: z.string().optional(), ADMIN_LAST_NAME: z.string().optional(), ADMIN_USERNAME: z.string().optional(), ADMIN_EMAIL: z.string().email().optional(), ADMIN_PASSWORD: z.string().optional(),
   SERVICE_API_KEY: z.string().min(16).optional(),
+  JUDGE_REGISTRATION_CODE: z.string().min(1).optional(),
 });
 
 export const env = schema.parse(process.env);
