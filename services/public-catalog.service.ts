@@ -2,6 +2,7 @@ import { CatalogGameModel } from '../models/catalog-game.model.js';
 import { CategoryModel } from '../models/category.model.js';
 import { TournamentModel } from '../models/tournament.model.js';
 import { TournamentStatus } from '../enums/tournament.enum.js';
+import { JudgeAssignmentModel } from '../models/judge-assignment.model.js';
 import { AppError } from '../errors/app.error.js';
 import type { ParticipantRepository } from '../repositories/participant.repository.js';
 
@@ -9,13 +10,18 @@ const publicTournament = (tournament: any) => ({
   id: String(tournament._id),
   name: tournament.name,
   slug: tournament.slug,
+  edition: tournament.edition ?? null,
   modality: tournament.modality,
   status: tournament.status,
+  tournamentFormat: tournament.tournamentFormat ?? null,
+  scoringEngine: tournament.scoringEngine ?? null,
   scoringSystem: tournament.scoringSystem,
   maxParticipants: tournament.maxParticipants ?? null,
   registrationStartsAt: tournament.registrationStartsAt ?? null,
   registrationEndsAt: tournament.registrationEndsAt ?? null,
   startsAt: tournament.startsAt ?? null,
+  rules: tournament.rules || null,
+  judge: tournament.publicLeadJudge ? { name: `${tournament.publicLeadJudge.firstName ?? ''} ${tournament.publicLeadJudge.lastName ?? ''}`.trim(), avatarUrl: tournament.publicLeadJudge.profileImage?.url ?? null } : null,
 });
 
 const publicGame = (game: any, tournaments: any[] = [], enrollment = { individual: 0, team: 0 }) => ({
@@ -50,9 +56,13 @@ export class PublicCatalogService {
 
   private async tournamentsByGameIds(gameIds: any[]) {
     if (!gameIds.length) return new Map<string, any[]>();
-    const rows = await TournamentModel.find({ gameId: { $in: gameIds }, status: { $ne: TournamentStatus.DRAFT } }).sort({ startsAt: 1, createdAt: -1 }).lean();
+    const rows = await TournamentModel.find({ gameId: { $in: gameIds } }).sort({ startsAt: 1, createdAt: -1 }).lean();
+    const assignments = await JudgeAssignmentModel.find({ tournamentId: { $in: rows.map((row: any) => row._id) } }).select('tournamentId leadJudgeId').populate({ path: 'leadJudgeId', select: 'firstName lastName profileImage' }).lean();
+    const assignmentByTournament = new Map(assignments.map((assignment: any) => [String(assignment.tournamentId), assignment]));
+    const publicRows = (rows as any[]).filter((row) => row.status !== TournamentStatus.DRAFT || assignmentByTournament.has(String(row._id)));
+    for (const row of publicRows) { const assignment = assignmentByTournament.get(String(row._id)); row.publicLeadJudge = assignment?.leadJudgeId ?? null; }
     const grouped = new Map<string, any[]>();
-    for (const row of rows as any[]) {
+    for (const row of publicRows) {
       const key = String(row.gameId);
       grouped.set(key, [...(grouped.get(key) ?? []), row]);
     }

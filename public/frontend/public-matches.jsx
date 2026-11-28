@@ -60,7 +60,7 @@ function LegacyMatchesPanel({ game, demo = false }) {
   return <MatchesList matches={matches} demo={demo} />;
 }
 
-export function MatchesPanel({ game, demo = false }) {
+export function MatchesPanel({ game, competition, demo = false }) {
   const [remoteMatches, setRemoteMatches] = useState(null);
   useEffect(() => { if (!demo && game?.slug) { const apiBasePath = window.location.pathname.startsWith('/juegos') ? '/juegos' : ''; fetch(`${apiBasePath}/api/v1/public/games/${encodeURIComponent(game.slug)}/matches`).then((response) => response.ok ? response.json() : Promise.reject(new Error('No se pudieron consultar los enfrentamientos'))).then((body) => setRemoteMatches(body.data || [])).catch(() => setRemoteMatches([])); } }, [demo, game?.slug]);
   if (!demo && remoteMatches === null) return <div className="participant-loading">Cargando enfrentamientos publicados…</div>;
@@ -69,10 +69,10 @@ export function MatchesPanel({ game, demo = false }) {
   return <MatchesList matches={matches} demo={demo} />;
 }
 
-export function StandingsPanel({ game }) {
+export function StandingsPanel({ game, competition }) {
   const [rows, setRows] = useState(null);
   useEffect(() => { if (game?.slug) { const apiBasePath = window.location.pathname.startsWith('/juegos') ? '/juegos' : ''; fetch(`${apiBasePath}/api/v1/public/games/${encodeURIComponent(game.slug)}/standings`).then((response) => response.json()).then((body) => setRows(body.data || [])).catch(() => setRows([])); } }, [game?.slug]);
-  const format = game?.competitions?.[0]?.scoringSystem;
+  const format = competition?.tournamentFormat || game?.competitions?.[0]?.tournamentFormat;
   if (['SINGLE_ELIMINATION', 'DOUBLE_ELIMINATION', 'GROUPS_AND_BRACKET'].includes(format) && !game?.bracket) return <div className="detail-empty"><span className="empty-mark">◌</span><h3>Bracket todavía no publicado</h3><p>El backend aún no proporciona las rondas y conexiones oficiales para este torneo.</p></div>;
   if (rows === null) return <div className="participant-loading">Cargando clasificación…</div>;
   if (!rows.length) return <div className="detail-empty"><span className="empty-mark">◌</span><h3>La clasificación todavía no está disponible</h3><p>La tabla se mostrará cuando existan resultados oficiales publicados.</p></div>;
