@@ -3,7 +3,10 @@ import { CategoryModel } from '../models/category.model.js';
 import { TournamentModel } from '../models/tournament.model.js';
 import { TournamentStatus } from '../enums/tournament.enum.js';
 import { JudgeAssignmentModel } from '../models/judge-assignment.model.js';
+import { TournamentParticipantModel } from '../models/tournament-participant.model.js';
+import { mariaDbApi } from '../config/mariadb-api.config.js';
 import { AppError } from '../errors/app.error.js';
+import { publicCompetitions, publicGameStatus } from './competitive/public-status.service.js';
 import type { ParticipantRepository } from '../repositories/participant.repository.js';
 
 const publicTournament = (tournament: any) => ({
@@ -12,7 +15,9 @@ const publicTournament = (tournament: any) => ({
   slug: tournament.slug,
   edition: tournament.edition ?? null,
   modality: tournament.modality,
+  eventMode: tournament.eventMode ?? null,
   status: tournament.status,
+  visibility: tournament.archivedAt ? 'ARCHIVED' : 'PUBLIC',
   tournamentFormat: tournament.tournamentFormat ?? null,
   scoringEngine: tournament.scoringEngine ?? null,
   scoringSystem: tournament.scoringSystem,
@@ -21,6 +26,7 @@ const publicTournament = (tournament: any) => ({
   registrationEndsAt: tournament.registrationEndsAt ?? null,
   startsAt: tournament.startsAt ?? null,
   rules: tournament.rules || null,
+  logistics: tournament.logistics ? { location: tournament.logistics.location ?? null, roomCodes: tournament.logistics.roomCodes ?? [], presentationAt: tournament.logistics.presentationAt ?? null, platform: tournament.logistics.platform ?? null, connectionInstructions: tournament.logistics.connectionInstructions ?? null, arrivalInstructions: tournament.logistics.arrivalInstructions ?? null, materials: tournament.logistics.materials ?? null } : null,
   judge: tournament.publicLeadJudge ? { name: `${tournament.publicLeadJudge.firstName ?? ''} ${tournament.publicLeadJudge.lastName ?? ''}`.trim(), avatarUrl: tournament.publicLeadJudge.profileImage?.url ?? null } : null,
 });
 
@@ -41,7 +47,8 @@ const publicGame = (game: any, tournaments: any[] = [], enrollment = { individua
   registration: { cost: game.source.registrationCost, deadline: game.source.registrationDeadline, maxParticipants: game.source.maxParticipants },
   featured: game.featured,
   enrollment,
-  competitions: tournaments.map(publicTournament),
+  publicStatus: publicGameStatus(game, tournaments),
+  competitions: publicCompetitions(tournaments).map(publicTournament),
 });
 
 export class PublicCatalogService {
@@ -59,7 +66,7 @@ export class PublicCatalogService {
     const rows = await TournamentModel.find({ gameId: { $in: gameIds } }).sort({ startsAt: 1, createdAt: -1 }).lean();
     const assignments = await JudgeAssignmentModel.find({ tournamentId: { $in: rows.map((row: any) => row._id) } }).select('tournamentId leadJudgeId').populate({ path: 'leadJudgeId', select: 'firstName lastName profileImage' }).lean();
     const assignmentByTournament = new Map(assignments.map((assignment: any) => [String(assignment.tournamentId), assignment]));
-    const publicRows = (rows as any[]).filter((row) => row.status !== TournamentStatus.DRAFT || assignmentByTournament.has(String(row._id)));
+    const publicRows = (rows as any[]).filter((row) => row.status !== TournamentStatus.DRAFT && !row.archivedAt);
     for (const row of publicRows) { const assignment = assignmentByTournament.get(String(row._id)); row.publicLeadJudge = assignment?.leadJudgeId ?? null; }
     const grouped = new Map<string, any[]>();
     for (const row of publicRows) {
@@ -112,13 +119,20 @@ export class PublicCatalogService {
     return { ...data, participants: { count: names.length, data: names.map((item: any) => ({ name: item.name })) } };
   }
 
-  async teams(slug: string) {
+  async teams(slug: string, competitionId?: string) {
     const cached = this.teamsCache.get(slug);
-    if (cached && cached.expiresAt > Date.now()) return cached.value;
+    if (!competitionId && cached && cached.expiresAt > Date.now()) return cached.value;
     const game: any = await CatalogGameModel.findOne({ ...this.filter(), slug }).lean();
     if (!game) return null;
     if (!game.supportedModalities.includes('TEAM')) throw new AppError(400, 'Este juego no está habilitado en modalidad grupal.');
-    const rows = this.participants ? await this.participants.publicTeamsByGame(String(game.externalId)) : [];
+    let allowedTeamIds: Set<string> | null = null;
+    if (competitionId) {
+      const tournament: any = await TournamentModel.findOne({ _id: competitionId, gameId: game._id, modality: 'TEAM' }).lean();
+      if (!tournament) throw new AppError(404, 'Competici\u00f3n no encontrada para este videojuego.');
+      allowedTeamIds = new Set((await TournamentParticipantModel.find({ tournamentId: tournament._id }).select('participantId teamId').lean()).flatMap((row: any) => [row.participantId, row.teamId].filter(Boolean).map(String)));
+    }
+    const sourceRows = this.participants ? await this.participants.publicTeamsByGame(String(game.externalId)) : [];
+    const rows = allowedTeamIds ? sourceRows.filter((row: any) => allowedTeamIds!.has(String(row.team_id ?? row.teamId ?? row.id ?? row.participantId ?? ''))) : sourceRows;
     const value = rows.map((row: any) => {
       let members: string[] = [];
       if (typeof row.miembros === 'string' && row.miembros.trim().startsWith('[')) {
@@ -131,15 +145,25 @@ export class PublicCatalogService {
       const captainIncluded = Boolean(captain && members.some((member) => member.trim().toLocaleLowerCase() === String(captain).trim().toLocaleLowerCase()));
       return { name: row.team_name, captain, members, totalMembers: members.length + (captain && !captainIncluded ? 1 : 0), status: row.status, eligible: true };
     });
-    this.teamsCache.set(slug, { expiresAt: Date.now() + this.cacheTtlMs, value });
+    if (!competitionId) this.teamsCache.set(slug, { expiresAt: Date.now() + this.cacheTtlMs, value });
     return value;
   }
 
-  async individualParticipants(slug: string, page: number, limit: number, search?: string) {
+  async individualParticipants(slug: string, page: number, limit: number, search?: string, competitionId?: string) {
     const game: any = await CatalogGameModel.findOne({ ...this.filter(), slug }).lean();
     if (!game) return null;
     if (!game.supportedModalities.includes('INDIVIDUAL')) throw new AppError(400, 'Este juego no está habilitado en modalidad individual.');
+    if (competitionId) {
+      const tournament: any = await TournamentModel.findOne({ _id: competitionId, gameId: game._id }).lean();
+      if (!tournament) throw new AppError(404, 'Competici\u00f3n no encontrada para este videojuego.');
+      const assigned = new Set((await TournamentParticipantModel.find({ tournamentId: tournament._id }).select('participantId').lean()).map((row: any) => String(row.participantId)));
+      const source = (await mariaDbApi.gameParticipants(String(game.externalId), { page: 1, limit: 512, search })).rows;
+      const filtered = source.filter((row: any) => assigned.has(String(row.participantId ?? row.participant_id ?? row.userId ?? row.user_id ?? row.id)));
+      const start = (page - 1) * limit;
+      const rows = filtered.slice(start, start + limit);
+      return { data: rows.map((row: any) => ({ name: row.name, avatar: row.avatar ?? null, status: 'habilitado', eligible: true })), pagination: { page, limit, total: filtered.length, totalPages: Math.ceil(filtered.length / limit) } };
+    }
     const result = this.participants ? await this.participants.publicParticipantsByGame(String(game.externalId), page, limit, search) : { rows: [], total: 0 };
-    return { data: result.rows.map((row: any) => ({ name: row.name, status: 'habilitado', eligible: true })), pagination: { page, limit, total: result.total, totalPages: Math.ceil(result.total / limit) } };
+    return { data: result.rows.map((row: any) => ({ name: row.name, avatar: row.avatar ?? null, status: 'habilitado', eligible: true })), pagination: { page, limit, total: result.total, totalPages: Math.ceil(result.total / limit) } };
   }
 }

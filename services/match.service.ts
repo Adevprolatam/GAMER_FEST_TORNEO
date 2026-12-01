@@ -1,3 +1,24 @@
 import { MatchModel } from '../models/match.model.js';
 import { AppError } from '../errors/app.error.js';
-export class MatchService { async listByGame(gameSlug: string) { return MatchModel.find({ gameSlug, public: true }).sort({ startsAt: 1, number: 1, createdAt: 1 }).lean(); } async standingsByGame(gameSlug: string) { const matches: any[] = await MatchModel.find({ gameSlug, public: true, status: 'FINISHED' }).lean(); const table = new Map<string, any>(); for (const match of matches) { for (const side of [match.sideA, match.sideB]) { if (side?.name && !table.has(side.name)) table.set(side.name, { name: side.name, played: 0, wins: 0, losses: 0, mapsFor: 0, mapsAgainst: 0, points: 0 }); } if (match.sideA?.name && match.sideB?.name) { const a = table.get(match.sideA.name); const b = table.get(match.sideB.name); a.played += 1; b.played += 1; a.mapsFor += Number(match.sideA.score ?? 0); a.mapsAgainst += Number(match.sideB.score ?? 0); b.mapsFor += Number(match.sideB.score ?? 0); b.mapsAgainst += Number(match.sideA.score ?? 0); if (match.winner === match.sideA.name) { a.wins += 1; a.points += 3; b.losses += 1; } else if (match.winner === match.sideB.name) { b.wins += 1; b.points += 3; a.losses += 1; } } } return [...table.values()].map((row) => ({ ...row, mapDifference: row.mapsFor - row.mapsAgainst })).sort((a, b) => b.points - a.points || b.mapDifference - a.mapDifference || a.name.localeCompare(b.name)); } async list() { return MatchModel.find().sort({ createdAt: -1 }).lean(); } async get(id: string) { const match = await MatchModel.findById(id).lean(); if (!match) throw new AppError(404, 'Enfrentamiento no encontrado'); return match; } async create(input: any) { return MatchModel.create(input); } }
+import { StandingsEngine } from './competitive/standings.service.js';
+
+const official = { $or: [{ publicationState: 'OFFICIAL' }, { publicationState: { $exists: false } }] };
+
+export class MatchService {
+  private readonly standings = new StandingsEngine();
+  private filter(gameSlug: string, competitionId?: string) {
+    return { gameSlug, public: true, $and: [official], ...(competitionId ? { tournamentId: competitionId } : {}) };
+  }
+
+  async listByGame(gameSlug: string, competitionId?: string) {
+    return MatchModel.find(this.filter(gameSlug, competitionId)).select('-resultConfirmedBy -resultCorrectionReason -result.confirmedBy -result.recordedBy -result.correctionReason -judgeId -roomId -scheduleVersion').sort({ startsAt: 1, number: 1, createdAt: 1 }).lean();
+  }
+
+  async standingsByGame(gameSlug: string, competitionId?: string) {
+    return competitionId ? this.standings.byTournament(competitionId) : this.standings.byGame(gameSlug);
+  }
+
+  async list() { return MatchModel.find().sort({ createdAt: -1 }).lean(); }
+  async get(id: string) { const match = await MatchModel.findById(id).lean(); if (!match) throw new AppError(404, 'Enfrentamiento no encontrado'); return match; }
+  async create(input: any) { return MatchModel.create(input); }
+}

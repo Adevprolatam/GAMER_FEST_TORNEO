@@ -1,0 +1,8 @@
+import { Router } from 'express';
+import { authenticate, authorize } from '../middlewares/jwt-auth.middleware.js';
+import { requireMongo } from '../middlewares/mongo-ready.middleware.js';
+import { changeReservationStatus, createBuilding, createReservation, createRoom, listBuildings, listReservations, listRooms, updateBuilding, updateRoom } from '../controllers/space.controller.js';
+import { validateBody, validateParams, validateQuery } from '../middlewares/validation.middleware.js';
+import { buildingIdSchema, buildingSchema, reservationIdSchema, reservationSchema, reservationStatusSchema, roomIdSchema, roomSchema, spaceQuerySchema } from '../validators/space.validator.js';
+
+export const spaceRoutes = () => { const r = Router(); r.use(authenticate, requireMongo); r.get('/buildings', authorize('ADMIN', 'JUDGE'), listBuildings); r.get('/rooms', authorize('ADMIN', 'JUDGE'), validateQuery(spaceQuerySchema), listRooms); r.get('/reservations', authorize('ADMIN', 'JUDGE'), listReservations); r.post('/reservations', authorize('ADMIN', 'JUDGE'), validateBody(reservationSchema), createReservation); r.patch('/reservations/:id/status', authorize('ADMIN', 'JUDGE'), validateParams(reservationIdSchema), validateBody(reservationStatusSchema), changeReservationStatus); r.post('/buildings', authorize('ADMIN'), validateBody(buildingSchema), createBuilding); r.patch('/buildings/:id', authorize('ADMIN'), validateParams(buildingIdSchema), validateBody(buildingSchema.partial()), updateBuilding); r.post('/rooms', authorize('ADMIN'), validateBody(roomSchema), createRoom); r.patch('/rooms/:id', authorize('ADMIN'), validateParams(roomIdSchema), validateBody(roomSchema.partial()), updateRoom); return r; };

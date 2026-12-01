@@ -5,11 +5,12 @@ const modalityName = (value) => value === 'INDIVIDUAL' ? 'Individual' : value ==
 const gameImage = (game, preferred = 'cover') => game?.media?.[preferred] || game?.media?.banner || game?.media?.cover || null;
 
 const competitionStatus = (competitions = []) => {
-  const priority = { IN_PROGRESS: 0, OPEN: 1, FINISHED: 2, CANCELLED: 3 };
+  const priority = { IN_PROGRESS: 0, OPEN: 1, CHECK_IN: 1, READY: 1, PAUSED: 1, FINISHED: 2, CANCELLED: 3 };
   return [...competitions].sort((a, b) => (priority[a.status] ?? 9) - (priority[b.status] ?? 9))[0] ?? null;
 };
 
 const statusLabel = { OPEN: 'Inscripciones abiertas', IN_PROGRESS: 'En vivo', FINISHED: 'Finalizado', CANCELLED: 'Cancelado' };
+const gameStatusLabel = { UNAVAILABLE: 'No disponible', REGISTRATION_OPEN: 'Inscripciones abiertas', REGISTRATION_CLOSED: 'Inscripciones cerradas', PREPARING: 'En preparación', ACTIVE: 'Competición activa' };
 const HOODIE_PRICE = '$5';
 const pluralize = (count, singular, plural = `${singular}s`) => `${count} ${count === 1 ? singular : plural}`;
 const capacityState = (count, limit) => { if (limit == null || limit <= 0) return null; const ratio = count / limit; return ratio >= 1 ? 'Cupo lleno' : ratio >= 0.8 ? 'Casi lleno' : 'Inscripciones abiertas'; };
@@ -107,9 +108,10 @@ export function GameCard({ game, onOpen }) {
   const progress = limit ? Math.min(100, (enrollmentCount / limit) * 100) : 0;
   const state = capacityState(enrollmentCount, limit);
   const competition = competitionStatus(game.competitions);
+  const gameStatus = gameStatusLabel[game.publicStatus] || (competition ? statusLabel[competition.status] : 'En preparación');
   return <button className="public-game-card" onClick={() => onOpen(game.slug)} aria-label={`Ver detalles de ${game.name}`}>
     <span className="game-art">{image ? <img src={image} alt={`Póster de ${game.name}`} loading="lazy" /> : <b>{(game.name || 'GF').slice(0, 2).toUpperCase()}</b>}<span className="game-art-label">{game.category?.name || 'Competencia'}</span></span>
-    <span className="game-card-content"><span className="game-card-title">{game.name}</span><span className="game-card-meta">{game.category?.name || 'Categoría por confirmar'} · {modalities.join(' / ') || 'Modalidad por confirmar'}</span><span className="game-card-facts"><span>{enrollmentCount ?? 0} {enrollmentUnit}</span>{game.registration?.maxParticipants != null && <span>Cupo: {game.registration.maxParticipants} {enrollmentUnit}</span>}</span>{competition && competition.status !== 'DRAFT' && <span className={`competition-status ${competition.status === 'IN_PROGRESS' ? 'is-live' : ''}`}>{statusLabel[competition.status] || competition.status}{game.competitions.length > 1 && <small> · {game.competitions.length} competencias</small>}</span>}<span className="game-card-link" aria-hidden="true">→</span></span>
+    <span className="game-card-content"><span className="game-card-title">{game.name}</span><span className="game-card-meta">{game.category?.name || 'Categoría por confirmar'} · {modalities.join(' / ') || 'Modalidad por confirmar'}</span><span className="game-card-facts"><span>{enrollmentCount ?? 0} {enrollmentUnit}</span>{game.registration?.maxParticipants != null && <span>Cupo: {game.registration.maxParticipants} {enrollmentUnit}</span>}</span><span className={`competition-status ${game.publicStatus === 'ACTIVE' ? 'is-live' : ''}`}>{gameStatus}{game.competitions.length > 1 && <small> · {game.competitions.length} competencias</small>}</span><span className="game-card-link" aria-hidden="true">→</span></span>
   </button>;
 }
 

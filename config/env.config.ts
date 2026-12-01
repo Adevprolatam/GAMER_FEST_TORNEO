@@ -1,7 +1,9 @@
+import fs from 'node:fs';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
-dotenv.config({ path: process.env.DOTENV_CONFIG_PATH ?? '.env.local' });
+const defaultEnvPath = process.env.NODE_ENV === 'production' && fs.existsSync('.env') ? '.env' : '.env.local';
+dotenv.config({ path: process.env.DOTENV_CONFIG_PATH ?? defaultEnvPath });
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -12,6 +14,7 @@ const schema = z.object({
   MARIADB_API_KEY: z.string().min(16).optional(),
   MONGODB_URI: z.string().url().optional(),
   MONGODB_DATABASE: z.string().default('GamerFest'),
+  MONGODB_FAMILY: z.enum(['4', '6']).default('4'),
   CLOUDINARY_CLOUD_NAME: z.string().optional(),
   CLOUDINARY_API_KEY: z.string().optional(),
   CLOUDINARY_API_SECRET: z.string().optional(),

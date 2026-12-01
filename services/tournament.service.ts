@@ -3,6 +3,7 @@ import { TournamentModel } from '../models/tournament.model.js';
 import { TournamentTemplateModel } from '../models/tournament-template.model.js';
 import { AppError } from '../errors/app.error.js';
 import { TournamentModality } from '../enums/tournament.enum.js';
+import { adaptLegacyTournamentConfig, validateCompetitiveConfig } from '../validators/competitive-config.validator.js';
 
 const gameFields = 'source.name source.images content.displayName content.cover content.banner slug supportedModalities';
 const slugify = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -31,6 +32,11 @@ export class TournamentService {
       if (!input.modality || !input.scoringSystem) throw new AppError(400, 'La modalidad y scoringSystem son obligatorios sin plantilla');
       if (!game.supportedModalities.includes(input.modality as TournamentModality)) throw new AppError(400, 'La modalidad no está habilitada para este juego');
     }
+    const structuredConfiguration = input.competitiveConfiguration || adaptLegacyTournamentConfig({ modality: data.modality, tournamentFormat: data.tournamentFormat, scoringEngine: data.scoringEngine, maxParticipants: data.maxParticipants, competitiveConfig: data.competitiveConfig });
+    const configurationValidation = validateCompetitiveConfig(structuredConfiguration);
+    if (!configurationValidation.config || configurationValidation.issues.some((item) => item.severity === 'ERROR')) throw new AppError(422, 'La configuración competitiva estructurada no es válida.');
+    data.competitiveConfiguration = configurationValidation.config;
+    data.competitiveConfigurationVersion = configurationValidation.config.schemaVersion;
     if (!game.published) throw new AppError(400, 'El juego no está publicado');
     const slug = slugify(input.name);
     try { return await TournamentModel.create({ ...data, slug, status: 'DRAFT', createdBy: userId, updatedBy: userId }); } catch (error: any) { if (error?.code === 11000) throw new AppError(409, 'Ya existe un torneo con ese nombre'); throw error; }

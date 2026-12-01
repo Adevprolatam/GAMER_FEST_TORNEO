@@ -4,6 +4,24 @@ import { logger } from '../config/logger.config.js';
 
 type ClientConfig = { baseUrl: string; apiKey?: string };
 
+export type MariaDbGameParticipant = {
+  participantId: string;
+  userId: string | null;
+  registrationId: string;
+  name: string | null;
+  nickname: string | null;
+  email: string | null;
+  phone: string | null;
+  competitiveId: string | null;
+  avatar: string | null;
+  status: string;
+  paymentStatus: string | null;
+  teamId: string | null;
+  teamName: string | null;
+  captainName: string | null;
+  members: string[] | null;
+};
+
 export class MariaDbApiClient {
   private readonly baseUrl: string;
   private readonly apiKey?: string;
@@ -27,9 +45,13 @@ export class MariaDbApiClient {
     if (!response.ok) {
       const transient = response.status === 502 || response.status === 503 || response.status === 504;
       if (retry && transient) return this.get<T>(path, query, false);
-      throw new AppError(response.status === 401 ? 503 : response.status, body?.message || 'Servicio MariaDB rechazó la solicitud.');
+      if (response.status === 401) throw new AppError(503, 'El servicio MariaDB rechazó la autenticación interna.');
+      if (response.status >= 500) throw new AppError(503, 'El servicio MariaDB no está disponible temporalmente.');
+      const normalizedStatus = response.status === 401 || response.status >= 500 ? 503 : response.status;
+      throw new AppError(normalizedStatus, body?.message || (normalizedStatus === 503 ? 'Servicio MariaDB no disponible.' : 'Servicio MariaDB rechazó la solicitud.'));
     }
     if (!body?.success) throw new AppError(503, 'Respuesta inválida del servicio MariaDB.');
+    if (!body || typeof body.success !== 'boolean' || !Object.prototype.hasOwnProperty.call(body, 'data')) throw new AppError(502, 'Respuesta inválida del servicio MariaDB.');
     return body.data as T;
   }
 
@@ -44,7 +66,7 @@ export class MariaDbApiClient {
   publicParticipantsByGame(gameId: string, query: Record<string, unknown>) { return this.get<{ rows: any[]; total: number }>(`participants/public/${encodeURIComponent(gameId)}`, query); }
   gamesList(query: Record<string, unknown>) { return this.get<{ rows: any[]; total: number }>('games', query); }
   gameCandidates(identifier: string) { return this.get<any[]>(`games/candidates/${encodeURIComponent(identifier)}`); }
-  gameParticipants(gameId: string, query: Record<string, unknown>) { return this.get<{ rows: any[]; total: number }>(`games/${encodeURIComponent(gameId)}/participants`, query); }
+  gameParticipants(gameId: string, query: Record<string, unknown>) { return this.get<{ rows: MariaDbGameParticipant[]; total: number }>(`games/${encodeURIComponent(gameId)}/participants`, query); }
   gameTeams(gameId: string) { return this.get<any[]>(`games/${encodeURIComponent(gameId)}/teams`); }
   gameStats(gameId: string) { return this.get<any>(`games/${encodeURIComponent(gameId)}/stats`); }
 }

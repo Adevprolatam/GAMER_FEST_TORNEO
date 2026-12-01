@@ -22,5 +22,5 @@ export const errorMiddleware: ErrorRequestHandler = (error, _req, res, next) => 
   logger.error({ err: error }, 'request failed');
   const status = error?.statusCode ?? 500;
   const message = status === 500 ? 'Error interno del servidor' : error.message;
-  return res.status(status).json({ success: false, message });
+  return res.status(status).json({ success: false, message, ...(error?.details !== undefined ? { details: error.details } : {}) });
 };

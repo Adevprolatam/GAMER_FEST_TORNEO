@@ -1,1 +1,2 @@
-import type {ScoringEngineStrategy,ScoreInput,ScoreResult} from './scoring-engine.interface.js'; export class DirectResultEngine implements ScoringEngineStrategy { evaluate({a,b}:ScoreInput):ScoreResult{return {finished:a!==b,winner:a>b?'A':b>a?'B':'DRAW'};} }
+import type { ScoringEngineStrategy, ScoreInput, ScoreResult } from './scoring-engine.interface.js';
+export class DirectResultEngine implements ScoringEngineStrategy { evaluate({ a, b, allowDraw }: ScoreInput): ScoreResult { if (a > b) return { finished: true, winner: 'A' }; if (b > a) return { finished: true, winner: 'B' }; return allowDraw ? { finished: true, winner: 'DRAW' } : { finished: false, winner: null, reason: 'DRAW_NOT_ALLOWED' }; } }
