@@ -4,8 +4,6 @@ import { resolveEffectivePhaseConfig } from '../../validators/competitive-config
 import { generateDoubleElimination, generateGroups, generateGroupsAndBracket, generateMultiCompetitorLobbies } from './advanced-structure.service.js';
 import { capabilityIssues } from './capabilities.service.js';
 
-const nextPowerOfTwo = (value: number): number => { let result = 1; while (result < value) result *= 2; return result; };
-
 const phaseFor = (config: CompetitiveConfig, kind: 'BRACKET' | 'ROUND_ROBIN') => config.phases.find((phase) => phase.kind === kind) || config.phases[0] || { id: 'main', kind, order: 1, rounds: [] };
 
 const effectiveFor = (config: CompetitiveConfig, phaseId: string, roundIndex: number): EffectivePhaseConfig => {
@@ -22,35 +20,61 @@ const slot = (index: number, source: DraftSlotSource) => ({ index, source });
 
 const roundLabel = (roundIndex: number, totalRounds: number) => roundIndex === totalRounds - 1 ? 'Final' : `Ronda ${roundIndex + 1}`;
 
+const stableHash = (value: string): string => {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) hash = Math.imul(hash ^ value.charCodeAt(index), 16777619);
+  return (hash >>> 0).toString(16).padStart(8, '0');
+};
+
+const bracketOrder = (selected: SelectedCompetitor[], phase: { distribution?: string; seed?: string | null }): SelectedCompetitor[] => {
+  const ordered = [...selected];
+  if (phase.distribution === 'REPRODUCIBLE_DRAW') return ordered.sort((a, b) => `${stableHash(`${phase.seed || ''}:${a.competitorKey}`)}:${a.competitorKey}`.localeCompare(`${stableHash(`${phase.seed || ''}:${b.competitorKey}`)}:${b.competitorKey}`));
+  if (phase.distribution === 'RANDOM') for (let index = ordered.length - 1; index > 0; index -= 1) { const swap = Math.floor(Math.random() * (index + 1)); [ordered[index], ordered[swap]] = [ordered[swap], ordered[index]]; }
+  return ordered;
+};
+
 export function generateSingleElimination(selected: SelectedCompetitor[], config: CompetitiveConfig): GeneratedStructure {
   if (selected.length < 2) throw new Error('SINGLE_ELIMINATION_REQUIRES_TWO_COMPETITORS');
   const phase = phaseFor(config, 'BRACKET');
-  const bracketSize = nextPowerOfTwo(selected.length);
-  const totalRounds = Math.log2(bracketSize);
+  const bracketSelected = bracketOrder(selected, phase);
+  let totalRounds = 1;
+  let remainingCompetitors = bracketSelected.length;
+  while (remainingCompetitors > 1) {
+    remainingCompetitors = Math.ceil(remainingCompetitors / 2);
+    totalRounds += 1;
+  }
   const nodes: CompetitiveDraftNode[] = [];
   const edges: CompetitiveDraftEdge[] = [];
   const assignments: CompetitiveDraftAssignment[] = [];
   let previous: Array<{ node: CompetitiveDraftNode; autoAdvanceKey: string | null }> = [];
 
   for (let roundIndex = 0; roundIndex < totalRounds; roundIndex += 1) {
-    const matchCount = bracketSize / (2 ** (roundIndex + 1));
     const current: Array<{ node: CompetitiveDraftNode; autoAdvanceKey: string | null }> = [];
     const effective = effectiveFor(config, phase.id, roundIndex);
+    const matchCount = roundIndex === 0 ? Math.ceil(bracketSelected.length / 2) : Math.ceil(previous.length / 2);
+    let participantIndex = 0;
     for (let matchIndex = 0; matchIndex < matchCount; matchIndex += 1) {
+      const left = roundIndex === 0 ? null : previous[matchIndex * 2];
+      const right = roundIndex === 0 ? null : previous[matchIndex * 2 + 1];
+      // When a round has an odd number of entrants, the last entrant advances
+      // directly. Keeping the previous node avoids creating a fake BYE match.
+      if (roundIndex > 0 && !right) {
+        if (left) current.push(left);
+        continue;
+      }
       const id = `${phase.id}-r${roundIndex + 1}-m${matchIndex + 1}`;
-      let sources: DraftSlotSource[];
-      if (roundIndex === 0) {
-        const first = selected[matchIndex * 2]?.competitorKey;
-        const second = selected[matchIndex * 2 + 1]?.competitorKey;
-        sources = [first ? participantSource(first) : { type: 'EMPTY' }, second ? participantSource(second) : { type: 'BYE' }];
-      } else {
-        const left = previous[matchIndex * 2];
-        const right = previous[matchIndex * 2 + 1];
-        sources = [
+      const sources: DraftSlotSource[] = roundIndex === 0
+        ? [
+          bracketSelected[participantIndex] ? participantSource(bracketSelected[participantIndex].competitorKey) : { type: 'EMPTY' },
+          bracketSelected[participantIndex + 1]
+            ? participantSource(bracketSelected[participantIndex + 1].competitorKey)
+            : bracketSelected.length % 2 === 1 ? { type: 'BYE' } : { type: 'EMPTY' },
+        ]
+        : [
           left?.autoAdvanceKey ? { type: 'BYE', competitorKey: left.autoAdvanceKey, nodeId: left.node.id } : { type: 'MATCH_WINNER', nodeId: left?.node.id || null },
           right?.autoAdvanceKey ? { type: 'BYE', competitorKey: right.autoAdvanceKey, nodeId: right.node.id } : { type: 'MATCH_WINNER', nodeId: right?.node.id || null },
         ];
-      }
+      if (roundIndex === 0) participantIndex += sources.filter((source) => source.type === 'PARTICIPANT').length;
       const realKeys = sources.map((source) => source.competitorKey).filter(Boolean) as string[];
       const hasPlayableMatch = realKeys.length === 2 || sources.some((source) => source.type === 'MATCH_WINNER');
       const isBye = realKeys.length <= 1 && !sources.some((source) => source.type === 'MATCH_WINNER');

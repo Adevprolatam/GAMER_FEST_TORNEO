@@ -2,7 +2,7 @@ import type { CompetitiveConfig } from '../../interfaces/competitive-domain.js';
 import type { CompetitiveDraft, MatchCompilationDraft, SelectedCompetitor } from '../../interfaces/competitive-engine.js';
 import { resolveEffectivePhaseConfig } from '../../validators/competitive-config.validator.js';
 
-const matchFormat = (format: string): 'BO1' | 'BO3' | 'BO5' => format === 'BO3' ? 'BO3' : format === 'BO5' ? 'BO5' : 'BO1';
+const matchFormat = (format: string): 'BO1' | 'BO3' | 'BO5' | 'POINTS_WINDOW' => format === 'BO3' ? 'BO3' : format === 'BO5' ? 'BO5' : format === 'POINTS_WINDOW' ? 'POINTS_WINDOW' : 'BO1';
 
 const displayFor = (key: string | null, selected: Map<string, SelectedCompetitor>) => key ? selected.get(key)?.displayName || null : null;
 
@@ -15,6 +15,8 @@ export function compileDraftToMatches(input: { draft: CompetitiveDraft; config: 
     const phase = input.config.phases.find((item) => item.id === node.phaseId);
     const round = phase?.rounds?.find((item) => item.order === node.roundIndex + 1);
     const effective = phase ? resolveEffectivePhaseConfig(input.config, phase.id, round?.id) : { match: input.config.defaults.match, scoring: input.config.defaults.scoring, classification: input.config.defaults.classification } as any;
+    const isBattleRoyale = input.config.format.kind === 'BATTLE_ROYALE' || effective.scoring.mode === 'BATTLE_ROYALE_POINTS';
+    const effectiveMatch = isBattleRoyale ? { ...effective.match, competitorsPerMatch: Number(phase?.lobbySize || effective.match.competitorsPerMatch), seriesFormat: 'POINTS_WINDOW' as const, winsRequired: 1, scoringUnit: 'SESSION' as const } : effective.match;
     const dependencies = node.slots.filter((item) => ['MATCH_WINNER', 'MATCH_LOSER', 'GROUP_RANK', 'GROUP_POSITION', 'PHASE_POSITION', 'BEST_GROUP_POSITION'].includes(item.source.type)).map((item) => ({
       type: item.source.type as 'MATCH_WINNER' | 'MATCH_LOSER' | 'GROUP_RANK' | 'GROUP_POSITION' | 'PHASE_POSITION' | 'BEST_GROUP_POSITION',
       fromNodeId: item.source.nodeId || null,
@@ -32,8 +34,8 @@ export function compileDraftToMatches(input: { draft: CompetitiveDraft; config: 
       number: node.number,
       phase: phase?.kind || node.phaseId,
       round: node.label || `Ronda ${node.roundIndex + 1}`,
-      format: matchFormat(effective.match.seriesFormat),
-      series: { format: effective.match.seriesFormat, winsRequired: effective.match.winsRequired || 1, scoringUnit: effective.match.scoringUnit, roundsScorable: effective.match.roundsScorable ?? null },
+      format: matchFormat(effectiveMatch.seriesFormat),
+      series: { format: effectiveMatch.seriesFormat, winsRequired: effectiveMatch.winsRequired || 1, scoringUnit: effectiveMatch.scoringUnit, roundsScorable: effectiveMatch.roundsScorable ?? null },
       competitors: node.slots.map((item) => ({
         slot: item.index,
         competitorKey: item.source.competitorKey || null,
@@ -46,7 +48,7 @@ export function compileDraftToMatches(input: { draft: CompetitiveDraft; config: 
       dependencies,
       scheduleDraft: node.scheduleDraft || null,
       roundId: node.roundId || null,
-      effectiveConfiguration: { phaseId: effective.phaseId, roundId: effective.roundId || null, match: effective.match, scoring: effective.scoring, classification: effective.classification, durationMinutes: effective.durationMinutes ?? null },
+      effectiveConfiguration: { phaseId: effective.phaseId, roundId: effective.roundId || null, match: effectiveMatch, scoring: effective.scoring, classification: effective.classification, termination: effective.termination, durationMinutes: effective.durationMinutes ?? null },
       lobbyId: node.lobbyId || null,
       bracket: node.bracket || null,
     });

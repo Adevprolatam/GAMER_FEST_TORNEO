@@ -23,6 +23,17 @@ const StructuredTeamConfigurationSchema = new MongooseSchema({
   playersPerTeam: { type: Number, required: true },
   maxSubstitutes: { type: Number, required: true, default: 0 },
   minimumPlayersToStart: { type: Number, required: true },
+  allowSubstitutions: { type: Boolean, default: false },
+  substitutionMoments: { type: [String], enum: ['BEFORE_MATCH', 'BETWEEN_UNITS'], default: ['BEFORE_MATCH'] },
+}, { _id: false });
+
+const StructuredTerminationConfigurationSchema = new MongooseSchema({
+  timeLimitMinutes: { type: Number, default: null },
+  timeLimitOutcome: { type: String, enum: ['HIGHER_SCORE', 'ADDITIONAL_UNIT', 'ARBITRAL_DECISION'], default: 'HIGHER_SCORE' },
+  allowForfeit: { type: Boolean, default: true },
+  allowDisqualification: { type: Boolean, default: true },
+  allowArbitralDecision: { type: Boolean, default: false },
+  maxAdditionalUnits: { type: Number, default: 0 },
 }, { _id: false });
 
 const StructuredMatchConfigurationSchema = new MongooseSchema({
@@ -73,12 +84,22 @@ const PhaseClassificationOverrideSchema = new MongooseSchema({
   qualifiedPerGroup: { type: Number, default: null },
 }, { _id: false });
 
+const PhaseTerminationOverrideSchema = new MongooseSchema({
+  timeLimitMinutes: { type: Number, default: null },
+  timeLimitOutcome: { type: String, enum: ['HIGHER_SCORE', 'ADDITIONAL_UNIT', 'ARBITRAL_DECISION'], default: null },
+  allowForfeit: { type: Boolean, default: null },
+  allowDisqualification: { type: Boolean, default: null },
+  allowArbitralDecision: { type: Boolean, default: null },
+  maxAdditionalUnits: { type: Number, default: null },
+}, { _id: false });
+
 const StructuredRoundConfigurationSchema = new MongooseSchema({
   id: { type: String, required: true },
   order: { type: Number, required: true },
   match: { type: PhaseMatchOverrideSchema, default: null },
   scoring: { type: PhaseScoringOverrideSchema, default: null },
   classification: { type: PhaseClassificationOverrideSchema, default: null },
+  termination: { type: PhaseTerminationOverrideSchema, default: null },
   durationMinutes: { type: Number, default: null },
 }, { _id: false });
 
@@ -89,13 +110,14 @@ const StructuredPhaseConfigurationSchema = new MongooseSchema({
   match: { type: PhaseMatchOverrideSchema, default: null },
   scoring: { type: PhaseScoringOverrideSchema, default: null },
   classification: { type: PhaseClassificationOverrideSchema, default: null },
+  termination: { type: PhaseTerminationOverrideSchema, default: null },
   rounds: { type: [StructuredRoundConfigurationSchema], default: [] },
   groupCount: { type: Number, default: null },
   qualifiedPerGroup: { type: Number, default: null },
   nextPhaseId: { type: String, default: null },
   source: { type: MongooseSchema.Types.Mixed, default: null },
   groupCapacity: { type: Number, default: null },
-  distribution: { type: String, enum: ['BALANCED', 'MANUAL', 'REPRODUCIBLE_DRAW'], default: 'BALANCED' },
+  distribution: { type: String, enum: ['BALANCED', 'MANUAL', 'RANDOM', 'REPRODUCIBLE_DRAW'], default: 'BALANCED' },
   seed: { type: String, default: null },
   lobbySize: { type: Number, default: null },
   scoredMatches: { type: Number, default: null },
@@ -108,7 +130,7 @@ const StructuredCompetitiveConfigurationSchema = new MongooseSchema({
   participant: { type: StructuredParticipantConfigurationSchema, required: true },
   team: { type: StructuredTeamConfigurationSchema, default: null },
   format: { kind: { type: String, enum: ['SINGLE_ELIMINATION', 'DOUBLE_ELIMINATION', 'ROUND_ROBIN', 'GROUPS', 'GROUPS_AND_BRACKET', 'POINTS_TABLE', 'BATTLE_ROYALE', 'CUSTOM'], required: true }, legs: { type: Number, enum: [1, 2], default: 1 } },
-  defaults: { match: { type: StructuredMatchConfigurationSchema, required: true }, scoring: { type: StructuredScoringConfigurationSchema, required: true }, classification: { type: StructuredClassificationConfigurationSchema, required: true } },
+  defaults: { match: { type: StructuredMatchConfigurationSchema, required: true }, scoring: { type: StructuredScoringConfigurationSchema, required: true }, classification: { type: StructuredClassificationConfigurationSchema, required: true }, termination: { type: StructuredTerminationConfigurationSchema, default: null } },
   phases: { type: [StructuredPhaseConfigurationSchema], default: [] },
 }, { _id: false });
 

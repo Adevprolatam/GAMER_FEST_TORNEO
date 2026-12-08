@@ -214,42 +214,89 @@ function MatchResultEditor({ match, api, token, notify, onSaved }) {
     </div>
   );
 }
-function MultiResultEditor({ match, api, token, notify, onSaved }) {
+function BattleRoyaleResultTable({ match, api, token, notify, onSaved }) {
   const existing = new Map((match.result?.entries || []).map((entry) => [entry.competitorKey, entry]));
-  const [entries, setEntries] = useState((match.competitors || []).map((competitor, index) => { const entry = existing.get(competitor.competitorKey) || {}; return { competitorKey: competitor.competitorKey, placement: entry.placement || index + 1, eliminations: entry.eliminations ?? 0 }; }));
+  const [entries, setEntries] = useState((match.competitors || []).map((competitor) => { const entry = existing.get(competitor.competitorKey) || {}; return { competitorKey: competitor.competitorKey, placement: entry.placement ?? '', eliminations: entry.eliminations ?? '' }; }));
+  const [correctionReason, setCorrectionReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const isCorrection = ['FINISHED', 'CANCELLED'].includes(match.status) || ['CONFIRMED', 'CORRECTED'].includes(match.result?.status);
+  const scoring = match.effectiveConfiguration?.scoring || {};
+  const placementPoints = scoring.pointsByPlacement || {};
+  const perElimination = Number(scoring.pointsPerElimination ?? 0);
+  const update = (index, key, value) => setEntries((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, [key]: value } : entry));
+  const summary = (entry) => { const hasPlacement = Number.isInteger(Number(entry.placement)) && Number(entry.placement) > 0; const eliminations = entry.eliminations === '' ? 0 : Number(entry.eliminations); const positionPoints = hasPlacement ? Number(placementPoints[String(entry.placement)] ?? 0) : 0; const eliminationPoints = Number.isFinite(eliminations) && eliminations >= 0 ? eliminations * perElimination : 0; return { hasPlacement, positionPoints, eliminationPoints, total: positionPoints + eliminationPoints }; };
+  const save = async (status) => {
+    if (isCorrection && !correctionReason.trim()) return notify.error('Indica el motivo de la correccion.');
+    if (entries.some((entry) => entry.eliminations !== '' && (!Number.isInteger(Number(entry.eliminations)) || Number(entry.eliminations) < 0))) return notify.error('Las eliminaciones deben ser enteros iguales o mayores que cero.');
+    const placements = entries.filter((entry) => entry.placement !== '').map((entry) => Number(entry.placement));
+    if (new Set(placements).size !== placements.length) return notify.error('No puede haber posiciones duplicadas.');
+    if (status === 'CONFIRMED' && entries.some((entry) => entry.placement === '' || entry.eliminations === '')) return notify.error('Completa posicion y eliminaciones antes de confirmar.');
+    setBusy(true);
+    try {
+      const body = { expectedResultVersion: Number(match.resultVersion || 0), status, correctionReason: correctionReason.trim() || undefined, entries: entries.map((entry) => ({ competitorKey: entry.competitorKey, ...(entry.placement === '' ? {} : { placement: Number(entry.placement) }), eliminations: entry.eliminations === '' ? 0 : Number(entry.eliminations) })) };
+      const response = await api(`/judge/matches/${match._id}/result`, { method: 'PATCH', body: JSON.stringify(body) }, token);
+      notify.success(response.message || 'Resultado de lobby guardado.'); onSaved?.(response.data); setCorrectionReason('');
+    } catch (error) { notify.error(error.message); } finally { setBusy(false); }
+  };
+  return <div className="judge-result-editor judge-battle-result-editor"><div className="judge-series-editor"><div className="judge-battle-result-heading"><strong>Lobby · {entries.length} competidores</strong><small>Los puntos se calculan en el backend usando la configuracion congelada de esta partida.</small></div><div className="judge-table-wrap"><table className="judge-table judge-battle-result-table"><thead><tr><th>Participante / equipo</th><th>Posicion</th><th>Eliminaciones</th><th>Puntos posicion</th><th>Puntos eliminaciones</th><th>Total</th><th>Estado</th></tr></thead><tbody>{entries.map((entry, index) => { const row = summary(entry); return <tr key={entry.competitorKey}><td>{match.competitors?.find((item) => item.competitorKey === entry.competitorKey)?.displayName || entry.competitorKey}</td><td><input aria-label={`Posicion ${entry.competitorKey}`} type="number" min="1" max={entries.length} value={entry.placement} onChange={(event) => update(index, 'placement', event.target.value)} /></td><td><input aria-label={`Eliminaciones ${entry.competitorKey}`} type="number" min="0" value={entry.eliminations} onChange={(event) => update(index, 'eliminations', event.target.value)} /></td><td>{row.hasPlacement ? row.positionPoints : '—'}</td><td>{row.eliminationPoints}</td><td><strong>{row.total}</strong></td><td><span className={`judge-status ${row.hasPlacement ? 'status-ready' : 'status-pending'}`}>{row.hasPlacement ? 'Listo' : 'Pendiente'}</span></td></tr>; })}</tbody></table></div></div>{isCorrection && <input className="judge-result-reason" value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} placeholder="Motivo de correccion" aria-label="Motivo de correccion" />}<span className="judge-result-actions"><button type="button" className="judge-link-button" disabled={busy} onClick={() => save('PROVISIONAL')}>Guardar parcial</button><button type="button" className="judge-primary-button" disabled={busy} onClick={() => save('CONFIRMED')}>{busy ? 'Guardando...' : isCorrection ? 'Corregir' : 'Confirmar'}</button></span></div>;
+}
+
+function MultiResultEditor({ match, api, token, notify, onSaved }) {
+  return <BattleRoyaleResultTable match={match} api={api} token={token} notify={notify} onSaved={onSaved} />;
+  const existing = new Map((match.result?.entries || []).map((entry) => [entry.competitorKey, entry]));
+  const [entries, setEntries] = useState((match.competitors || []).map((competitor) => { const entry = existing.get(competitor.competitorKey) || {}; return { competitorKey: competitor.competitorKey, placement: entry.placement ?? '', eliminations: entry.eliminations ?? '' }; }));
   const [correctionReason, setCorrectionReason] = useState(''); const [busy, setBusy] = useState(false); const isCorrection = ['FINISHED', 'CANCELLED'].includes(match.status) || ['CONFIRMED', 'CORRECTED'].includes(match.result?.status);
+  const scoring = match.effectiveConfiguration?.scoring || {};
+  const placementPoints = scoring.pointsByPlacement || {};
+  const perElimination = Number(scoring.pointsPerElimination ?? 0);
   const update = (index, key, value) => setEntries((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, [key]: value } : entry));
   const save = async (status) => { if (isCorrection && !correctionReason.trim()) return notify.error('Indica el motivo de la corrección.'); if (entries.some((entry) => entry.placement === '' || entry.eliminations === '')) return notify.error('Completa posición y eliminaciones para cada competidor.'); setBusy(true); try { const body = { expectedResultVersion: Number(match.resultVersion || 0), status, correctionReason: correctionReason.trim() || undefined, entries: entries.map((entry) => ({ competitorKey: entry.competitorKey, placement: Number(entry.placement), eliminations: Number(entry.eliminations) })) }; const response = await api(`/judge/matches/${match._id}/result`, { method: 'PATCH', body: JSON.stringify(body) }, token); notify.success(response.message || 'Resultado de lobby guardado.'); onSaved?.(response.data); setCorrectionReason(''); } catch (error) { notify.error(error.message); } finally { setBusy(false); } };
   return <div className="judge-result-editor"><div className="judge-series-editor"><strong>Lobby · {entries.length} competidores</strong>{entries.map((entry, index) => <div className="judge-result-scores" key={entry.competitorKey}><small>{match.competitors?.find((item) => item.competitorKey === entry.competitorKey)?.displayName || entry.competitorKey}</small><input aria-label={`Posición ${entry.competitorKey}`} type="number" min="1" value={entry.placement} onChange={(event) => update(index, 'placement', event.target.value)} /><input aria-label={`Eliminaciones ${entry.competitorKey}`} type="number" min="0" value={entry.eliminations} onChange={(event) => update(index, 'eliminations', event.target.value)} /></div>)}</div>{isCorrection && <input className="judge-result-reason" value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} placeholder="Motivo de corrección" aria-label="Motivo de corrección" />}<span className="judge-result-actions"><button type="button" className="judge-link-button" disabled={busy} onClick={() => save('PROVISIONAL')}>Guardar parcial</button><button type="button" className="judge-primary-button" disabled={busy} onClick={() => save('CONFIRMED')}>{busy ? 'Guardando...' : isCorrection ? 'Corregir' : 'Confirmar'}</button></span></div>;
 }
 
-function ResultEngineEditor({ match, api, token, notify, onSaved }) {
-  if (match.competitors?.length > 2) return <MultiResultEditor match={match} api={api} token={token} notify={notify} onSaved={onSaved} />;
+function ResultEngineEditor(props) {
+  if (props.match.competitors?.length > 2) return <MultiResultEditor {...props} />;
+  return <DuelResultEngineEditor {...props} />;
+}
+
+function DuelResultEngineEditor({ match, api, token, notify, onSaved }) {
   const [scoreA, setScoreA] = useState(match.result?.scoreA ?? match.sideA?.score ?? "");
   const [scoreB, setScoreB] = useState(match.result?.scoreB ?? match.sideB?.score ?? "");
-  const [units, setUnits] = useState((match.result?.units || []).map((unit) => ({ sequence: unit.sequence, scoreA: unit.scoreA, scoreB: unit.scoreB })));
+  const [units, setUnits] = useState((match.result?.units || []).map((unit) => ({ sequence: unit.sequence, scoreA: unit.scoreA, scoreB: unit.scoreB, status: unit.status || "RECORDED", reason: unit.reason || "" })));
+  const [finishReason, setFinishReason] = useState(match.result?.finishReason || "");
+  const [winnerCompetitorKey, setWinnerCompetitorKey] = useState(match.result?.winnerCompetitorKeys?.[0] || "");
+  const [resolutionReason, setResolutionReason] = useState(match.result?.resolutionReason || "");
   const [correctionReason, setCorrectionReason] = useState("");
   const [busy, setBusy] = useState(false);
   const isSeries = ["BO3", "BO5"].includes(match.format || match.series?.format);
   const isCorrection = ["FINISHED", "CANCELLED"].includes(match.status) || ["CONFIRMED", "CORRECTED"].includes(match.result?.status);
   const winsRequired = Number(match.series?.winsRequired || (match.format === "BO5" ? 3 : match.format === "BO3" ? 2 : 1));
-  const maxUnits = Math.max(1, winsRequired * 2 - 1);
+  const termination = match.effectiveConfiguration?.termination || {};
+  const maxUnits = Math.min(25, Math.max(1, winsRequired * 2 - 1 + Number(termination.maxAdditionalUnits || 0)));
+  const usesUnits = isSeries || finishReason === "ADDITIONAL_UNIT";
+  const competitors = (match.competitors?.length ? match.competitors : [{ competitorKey: match.sideA?.participantId ? `INDIVIDUAL:${match.sideA.participantId}` : "A", displayName: match.sideA?.name }, { competitorKey: match.sideB?.participantId ? `INDIVIDUAL:${match.sideB.participantId}` : "B", displayName: match.sideB?.name }]).filter((competitor) => competitor?.competitorKey);
+  const administrative = ["FORFEIT", "DISQUALIFICATION", "ARBITRAL_DECISION"].includes(finishReason);
   const addUnit = () => { if (units.length >= maxUnits) return notify.warning("La serie ya alcanzó el máximo de unidades configurado."); setUnits((current) => [...current, { sequence: current.length + 1, scoreA: "", scoreB: "" }]); };
   const updateUnit = (index, key, value) => setUnits((current) => current.map((unit, unitIndex) => unitIndex === index ? { ...unit, [key]: value } : unit));
   const save = async (status) => {
     if (isCorrection && !correctionReason.trim()) return notify.error("Indica el motivo de la corrección.");
-    if (isSeries && units.some((unit) => unit.scoreA === "" || unit.scoreB === "")) return notify.error("Completa cada unidad registrada.");
-    if (!isSeries && (scoreA === "" || scoreB === "")) return notify.error("Completa ambos marcadores.");
+    if (administrative && !winnerCompetitorKey) return notify.error("Selecciona el ganador de la resoluciÃ³n.");
+    if (!administrative && usesUnits && units.some((unit) => unit.scoreA === "" || unit.scoreB === "")) return notify.error("Completa cada unidad registrada.");
+    if (!administrative && !usesUnits && (scoreA === "" || scoreB === "")) return notify.error("Completa ambos marcadores.");
+    if (finishReason === "ARBITRAL_DECISION" && !resolutionReason.trim()) return notify.error("Indica el motivo de la decisiÃ³n arbitral.");
     setBusy(true);
     try {
-      const body = { expectedResultVersion: Number(match.resultVersion || 0), status, correctionReason: correctionReason.trim() || undefined, ...(isSeries ? { units: units.map((unit) => ({ sequence: unit.sequence, scoreA: Number(unit.scoreA), scoreB: Number(unit.scoreB) })) } : { scoreA: Number(scoreA), scoreB: Number(scoreB) }) };
+      const body = { expectedResultVersion: Number(match.resultVersion || 0), status, correctionReason: correctionReason.trim() || undefined, finishReason: finishReason || undefined, winnerCompetitorKey: winnerCompetitorKey || undefined, resolutionReason: resolutionReason.trim() || undefined, ...(usesUnits ? { units: units.map((unit) => ({ sequence: unit.sequence, scoreA: Number(unit.scoreA), scoreB: Number(unit.scoreB), status: unit.status, reason: unit.reason.trim() || undefined })) } : (!administrative ? { scoreA: Number(scoreA), scoreB: Number(scoreB) } : {})) };
       const response = await api(`/judge/matches/${match._id}/result`, { method: "PATCH", body: JSON.stringify(body) }, token);
       notify.success(response.message || (status === "PROVISIONAL" ? "Resultado parcial guardado." : "Resultado confirmado.")); onSaved?.(response.data); setCorrectionReason("");
     } catch (error) { notify.error(error.message); } finally { setBusy(false); }
   };
   return <div className="judge-result-editor">
-    {isSeries ? <div className="judge-series-editor"><strong>{match.format} · {winsRequired} victorias necesarias</strong>{units.map((unit, index) => <div className="judge-result-scores" key={unit.sequence}><small>Unidad {unit.sequence}</small><input aria-label={`Unidad ${unit.sequence} marcador A`} type="number" min="0" value={unit.scoreA} onChange={(event) => updateUnit(index, "scoreA", event.target.value)} /><span>:</span><input aria-label={`Unidad ${unit.sequence} marcador B`} type="number" min="0" value={unit.scoreB} onChange={(event) => updateUnit(index, "scoreB", event.target.value)} /></div>)}{units.length < maxUnits && <button type="button" className="judge-link-button" onClick={addUnit}>Añadir unidad</button>}</div> : <div className="judge-result-scores"><input aria-label={`Marcador de ${match.sideA?.name || "participante A"}`} type="number" min="0" value={scoreA} onChange={(event) => setScoreA(event.target.value)} /><span>:</span><input aria-label={`Marcador de ${match.sideB?.name || "participante B"}`} type="number" min="0" value={scoreB} onChange={(event) => setScoreB(event.target.value)} /></div>}
+    <label className="judge-result-field">Cierre del encuentro<select value={finishReason} onChange={(event) => setFinishReason(event.target.value)}><option value="">Resultado normal</option><option value="TARGET_REACHED">Objetivo alcanzado</option><option value="TIME_LIMIT">LÃ­mite de tiempo</option><option value="ADDITIONAL_UNIT">Unidad adicional</option><option value="FORFEIT">Incomparecencia / abandono</option><option value="DISQUALIFICATION">DescalificaciÃ³n</option><option value="ARBITRAL_DECISION">DecisiÃ³n arbitral</option><option value="DRAW">Empate</option></select></label>
+    {administrative || finishReason === "TIME_LIMIT" || finishReason === "ADDITIONAL_UNIT" ? <label className="judge-result-field">Ganador de la resoluciÃ³n<select value={winnerCompetitorKey} onChange={(event) => setWinnerCompetitorKey(event.target.value)}><option value="">Seleccionar</option>{competitors.map((competitor) => <option value={competitor.competitorKey} key={competitor.competitorKey}>{competitor.displayName || competitor.name || competitor.competitorKey}</option>)}</select></label> : null}
+    {usesUnits ? <div className="judge-series-editor"><strong>{isSeries ? `${match.format} · ${winsRequired} victorias necesarias` : "Unidad adicional"}</strong>{units.map((unit, index) => <div className="judge-result-scores" key={unit.sequence}><small>Unidad {unit.sequence}</small><input aria-label={`Unidad ${unit.sequence} marcador A`} type="number" min="0" value={unit.scoreA} onChange={(event) => updateUnit(index, "scoreA", event.target.value)} /><span>:</span><input aria-label={`Unidad ${unit.sequence} marcador B`} type="number" min="0" value={unit.scoreB} onChange={(event) => updateUnit(index, "scoreB", event.target.value)} /><label><input type="checkbox" checked={unit.status === "VOID"} onChange={(event) => updateUnit(index, "status", event.target.checked ? "VOID" : "RECORDED")} /> Anulada</label></div>)}{units.length < maxUnits && <button type="button" className="judge-link-button" onClick={addUnit}>Añadir unidad</button>}</div> : <div className="judge-result-scores"><input aria-label={`Marcador de ${match.sideA?.name || "participante A"}`} type="number" min="0" value={scoreA} onChange={(event) => setScoreA(event.target.value)} /><span>:</span><input aria-label={`Marcador de ${match.sideB?.name || "participante B"}`} type="number" min="0" value={scoreB} onChange={(event) => setScoreB(event.target.value)} /></div>}
     {isCorrection && <input className="judge-result-reason" value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} placeholder="Motivo de corrección" aria-label="Motivo de corrección" />}
+    {(finishReason === "ARBITRAL_DECISION" || administrative) && <textarea className="judge-result-reason" value={resolutionReason} onChange={(event) => setResolutionReason(event.target.value)} placeholder="Motivo de la resoluciÃ³n" aria-label="Motivo de la resoluciÃ³n" />}
     <span className="judge-result-actions"><button type="button" className="judge-link-button" disabled={busy} onClick={() => save("PROVISIONAL")}>Guardar parcial</button><button type="button" className="judge-primary-button" disabled={busy} onClick={() => save("CONFIRMED")}>{busy ? "Guardando..." : isCorrection ? "Corregir" : "Confirmar"}</button></span>
   </div>;
 }
@@ -1313,7 +1360,24 @@ function ParticipantPill({ value, labels, tone = "" }) {
   return <span className={`judge-participant-pill ${tone} is-${safeValue.toLowerCase()}`}>{labels[safeValue] || safeValue}</span>;
 }
 
+function SkeletonBlock({ className = "", width = "100%" }) {
+  return <span className={`judge-skeleton ${className}`} style={{ width }} aria-hidden="true" />;
+}
+
+function ParticipantTableSkeleton() {
+  return <div className="judge-table-wrap judge-participant-skeleton" aria-hidden="true"><div className="judge-skeleton-table-heading"><SkeletonBlock width="18px" /><SkeletonBlock width="110px" /><SkeletonBlock width="90px" /><SkeletonBlock width="72px" /></div>{Array.from({ length: 6 }, (_, index) => <div className="judge-skeleton-table-row" key={index}><SkeletonBlock className="is-avatar" width="30px" /><div><SkeletonBlock width="min(180px, 65%)" /><SkeletonBlock width="min(110px, 45%)" /></div><SkeletonBlock width="80px" /><SkeletonBlock width="70px" /><SkeletonBlock width="68px" /></div>)}</div>;
+}
+
 function ParticipantDrawer({ row, onClose, onUpdate, busy }) {
+  const previousFocusRef = useRef(null);
+  useEffect(() => {
+    if (!row) return undefined;
+    previousFocusRef.current = document.activeElement;
+    document.querySelector(".judge-participant-drawer .judge-drawer-close")?.focus();
+    const handleKeyDown = (event) => { if (event.key === "Escape") onClose(); };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => { document.removeEventListener("keydown", handleKeyDown); previousFocusRef.current?.focus?.(); };
+  }, [row, onClose]);
   if (!row) return null;
   const name = row.name || row.fullName || row.nickname || "Participante";
   const teamMembers = readTeamMembers(row.miembros || row.members || row.team?.members);
@@ -1386,7 +1450,7 @@ function shiftAttendanceStats(stats, from, to, amount = 1) {
   return next;
 }
 
-function ParticipantsPage({ api, token, selectedGameId, selectedGame, notify }) {
+function LegacyParticipantsPageV2({ api, token, selectedGameId, selectedGame, notify }) {
   const [state, setState] = useState({ loading: true, rows: [], pagination: null, stats: null, error: "" });
   const [search, setSearch] = useState("");
   const [attendanceTab, setAttendanceTab] = useState("ALL");
@@ -1447,8 +1511,9 @@ function ParticipantsPage({ api, token, selectedGameId, selectedGame, notify }) 
       notify.success("Asistencia actualizada para la seleccion.");
     } catch (error) { notify.error(error.message); } finally { setBulkBusy(false); }
   };
-  const stats = state.stats || { total: state.pagination?.total || 0, present: 0, pending: 0, absent: 0 };
-  const tabs = [["ALL", "Todos", stats.total], ["PRESENT", "Presentes", stats.present], ["PENDING", "Pendientes", stats.pending], ["ABSENT", "Ausentes", stats.absent]];
+  const stats = state.stats;
+  const knownStats = stats || { total: null, present: null, pending: null, absent: null };
+  const tabs = [["ALL", "Todos", knownStats.total], ["PRESENT", "Presentes", knownStats.present], ["PENDING", "Pendientes", knownStats.pending], ["ABSENT", "Ausentes", knownStats.absent]];
   return (
     <div className="judge-page judge-participants-page">
       <div className="judge-page-heading"><div><span className="judge-eyebrow">OPERACION EN VIVO</span><h1>Participantes</h1><p>Controla asistencia y elegibilidad de los registros reales del videojuego asignado.</p></div><button type="button" className="judge-link-button" onClick={() => exportParticipants(filteredRows)} disabled={!filteredRows.length}>Exportar CSV</button></div>
@@ -1456,18 +1521,58 @@ function ParticipantsPage({ api, token, selectedGameId, selectedGame, notify }) 
         <div><span className="judge-eyebrow">VIDEOJUEGO</span><strong>{selectedGame?.game?.name || "Videojuego asignado"}</strong></div>
         {competitions.length > 1 && <label>Competicion<select value={competitionId} onChange={(event) => setCompetitionId(event.target.value)}><option value="">Todas las competiciones</option>{competitions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
       </div>
-      <section className="judge-participant-stats">{[["Total", stats.total, "total"], ["Presentes", stats.present, "present"], ["Pendientes", stats.pending, "pending"], ["Ausentes", stats.absent, "absent"]].map(([title, value, tone]) => <article key={title} className={`judge-participant-stat is-${tone}`}><small>{title}</small><strong>{value}</strong></article>)}</section>
+      <section className="judge-participant-stats">{[["Total", knownStats.total, "total"], ["Presentes", knownStats.present, "present"], ["Pendientes", knownStats.pending, "pending"], ["Ausentes", knownStats.absent, "absent"]].map(([title, value, tone]) => <article key={title} className={`judge-participant-stat is-${tone}`}><small>{title}</small><strong>{value === null ? <SkeletonBlock className="is-stat" width="34px" /> : value}</strong></article>)}</section>
       {competitionId && <p className="judge-data-note">La inscripcion disponible en esta fuente esta asociada al videojuego. La competicion seleccionada se mantiene como contexto de trabajo y no duplica participantes.</p>}
       {state.error ? <EmptyState title="No se pudieron cargar los participantes" text={state.error} /> : <section className="judge-section">
-        <div className="judge-participant-toolbar"><div className="judge-search-wrap"><span aria-hidden="true">⌕</span><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Buscar por nombre o dato disponible" aria-label="Buscar participantes" /></div><span className="judge-toolbar-count">{filteredRows.length} visibles de {state.pagination?.total ?? 0}</span></div>
+        <div className="judge-participant-toolbar"><div className="judge-search-wrap"><span aria-hidden="true">⌕</span><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Buscar por nombre o dato disponible" aria-label="Buscar participantes" /></div><span className="judge-toolbar-count">{state.loading ? <SkeletonBlock width="110px" /> : `${filteredRows.length} visibles de ${state.pagination?.total ?? 0}`}</span></div>
         <div className="judge-participant-tabs">{tabs.map(([value, text, count]) => <button key={value} type="button" className={attendanceTab === value ? "active" : ""} onClick={() => setAttendanceTab(value)}>{text}<b>{count}</b></button>)}</div>
         <div className="judge-bulk-toolbar"><label className="judge-check-label"><input type="checkbox" checked={allVisibleSelected} onChange={toggleAll} /> Seleccionar visibles</label><div className="judge-bulk-actions"><select value={bulkAttendance} onChange={(event) => setBulkAttendance(event.target.value)} aria-label="Asistencia masiva"><option value="PRESENT">Marcar presentes</option><option value="PENDING">Marcar pendientes</option><option value="ABSENT">Marcar ausentes</option></select><button type="button" className="judge-primary-button" onClick={applyBulk} disabled={!selectedIds.length || bulkBusy}>{bulkBusy ? "Actualizando..." : `Aplicar (${selectedIds.length})`}</button></div></div>
-        {state.loading ? <div className="judge-loading">Cargando participantes...</div> : filteredRows.length ? <div className="judge-table-wrap"><table className="judge-table judge-participants-table"><thead><tr><th><span className="sr-only">Seleccionar</span></th><th>Participante</th><th>Contacto</th><th>Asistencia</th><th>Elegibilidad</th><th>Estado competitivo</th><th>Acciones</th></tr></thead><tbody>{filteredRows.map((row, index) => { const selected = selectedIds.includes(row.participantId); const busy = busyParticipant === row.participantId; return <tr key={`${row.participantId}-${row.registration_id || row.registrationId || index}`}><td><input type="checkbox" checked={selected} onChange={() => setSelectedIds((ids) => selected ? ids.filter((id) => id !== row.participantId) : [...ids, row.participantId])} aria-label={`Seleccionar ${row.name || "participante"}`} /></td><td><div className="judge-participant-cell"><ParticipantAvatar row={row} size="small" /><span><strong>{row.name || row.fullName || row.nickname || "Sin nombre"}</strong><small>{row.nickname || row.team_name || row.team?.name || "Individual"}</small></span></div></td><td><div className="judge-contact-cell">{row.email || row.phone || row.telefono ? <><span>{row.email || "Correo no disponible"}</span><small>{row.phone || row.telefono || "Telefono no disponible"}</small></> : <small>No disponible</small>}</div></td><td><select className="judge-attendance-select" value={row.attendance || "PENDING"} disabled={busy} onChange={(event) => updateParticipant(row, { attendance: event.target.value })} aria-label={`Asistencia de ${row.name || "participante"}`}>{Object.entries(participantAttendanceLabels).map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></td><td><ParticipantPill value={row.eligibility} labels={participantEligibilityLabels} /></td><td><ParticipantPill value={row.competitiveStatus} labels={participantCompetitiveLabels} tone="competitive" /></td><td><button type="button" className="judge-link-button judge-detail-button" onClick={() => setDrawerRow(row)}>Ver ficha</button></td></tr>; })}</tbody></table></div> : <EmptyState title="No hay participantes para esta vista" text="No existen inscripciones que coincidan con la busqueda o el filtro seleccionado." />}
+        {state.loading ? <ParticipantTableSkeleton /> : filteredRows.length ? <div className="judge-table-wrap"><table className="judge-table judge-participants-table"><thead><tr><th><span className="sr-only">Seleccionar</span></th><th>Participante</th><th>Contacto</th><th>Asistencia</th><th>Elegibilidad</th><th>Estado competitivo</th><th>Acciones</th></tr></thead><tbody>{filteredRows.map((row, index) => { const selected = selectedIds.includes(row.participantId); const busy = busyParticipant === row.participantId; return <tr key={`${row.participantId}-${row.registration_id || row.registrationId || index}`}><td><input type="checkbox" checked={selected} onChange={() => setSelectedIds((ids) => selected ? ids.filter((id) => id !== row.participantId) : [...ids, row.participantId])} aria-label={`Seleccionar ${row.name || "participante"}`} /></td><td><div className="judge-participant-cell"><ParticipantAvatar row={row} size="small" /><span><strong>{row.name || row.fullName || row.nickname || "Sin nombre"}</strong><small>{row.nickname || row.team_name || row.team?.name || "Individual"}</small></span></div></td><td><div className="judge-contact-cell">{row.email || row.phone || row.telefono ? <><span>{row.email || "Correo no disponible"}</span><small>{row.phone || row.telefono || "Telefono no disponible"}</small></> : <small>No disponible</small>}</div></td><td><select className="judge-attendance-select" value={row.attendance || "PENDING"} disabled={busy} onChange={(event) => updateParticipant(row, { attendance: event.target.value })} aria-label={`Asistencia de ${row.name || "participante"}`}>{Object.entries(participantAttendanceLabels).map(([value, text]) => <option key={value} value={text}>{text}</option>)}</select></td><td><ParticipantPill value={row.eligibility} labels={participantEligibilityLabels} /></td><td><ParticipantPill value={row.competitiveStatus} labels={participantCompetitiveLabels} tone="competitive" /></td><td><button type="button" className="judge-link-button judge-detail-button" onClick={() => setDrawerRow(row)}>Ver ficha</button></td></tr>; })}</tbody></table></div> : <EmptyState title="No hay participantes para esta vista" text="No existen inscripciones que coincidan con la busqueda o el filtro seleccionado." />}
         {state.pagination?.totalPages > 1 && <div className="judge-pagination"><button type="button" className="judge-link-button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Anterior</button><span>Pagina {page} de {state.pagination.totalPages}</span><button type="button" className="judge-link-button" disabled={page >= state.pagination.totalPages} onClick={() => setPage((value) => value + 1)}>Siguiente</button></div>}
       </section>}
       <ParticipantDrawer row={drawerRow} onClose={() => setDrawerRow(null)} busy={busyParticipant === drawerRow?.participantId} onUpdate={(updates) => drawerRow && updateParticipant(drawerRow, updates)} />
     </div>
   );
+}
+
+function ParticipantsPage({ api, token, selectedGameId, selectedGame, notify }) {
+  const [state, setState] = useState({ loading: true, rows: [], pagination: null, stats: null, error: "" });
+  const [search, setSearch] = useState("");
+  const [attendanceTab, setAttendanceTab] = useState("ALL");
+  const [page, setPage] = useState(1);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [bulkAttendance, setBulkAttendance] = useState("PRESENT");
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [drawerRow, setDrawerRow] = useState(null);
+  const [busyParticipant, setBusyParticipant] = useState("");
+  const [retryNonce, setRetryNonce] = useState(0);
+  useEffect(() => {
+    if (!selectedGameId) { setState({ loading: false, rows: [], pagination: null, stats: null, error: "" }); return undefined; }
+    let current = true;
+    setState({ loading: true, rows: [], pagination: null, stats: null, error: "" });
+    const timer = window.setTimeout(() => {
+      api(`/judge/games/${selectedGameId}/participants?page=${page}&limit=50${search.trim() ? `&search=${encodeURIComponent(search.trim())}` : ""}`, {}, token).then((response) => { if (current) { setState({ loading: false, rows: safeArray(response.data), pagination: response.pagination || null, stats: response.stats || null, error: "" }); setSelectedIds([]); } }).catch((error) => { if (current) setState({ loading: false, rows: [], pagination: null, stats: null, error: error.message || "No se pudo consultar la información." }); });
+    }, 180);
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [api, token, selectedGameId, page, search, retryNonce]);
+  const updateLocalRow = (participantId, updates) => setState((old) => { const previous = old.rows.find((row) => row.participantId === participantId); return { ...old, rows: old.rows.map((row) => row.participantId === participantId ? { ...row, ...updates } : row), stats: shiftAttendanceStats(old.stats, previous?.attendance || "PENDING", updates.attendance || previous?.attendance || "PENDING") }; });
+  const updateParticipant = async (row, updates) => {
+    if (updates.competitiveStatus === "DISQUALIFIED" && !String(updates.reason || row.stateReason || "").trim()) { notify.error("La descalificación requiere una nota interna."); return; }
+    setBusyParticipant(row.participantId);
+    try { const response = await api(`/judge/games/${selectedGameId}/participants/${encodeURIComponent(row.participantId)}/state`, { method: "PATCH", body: JSON.stringify(updates) }, token); const next = { ...updates, ...(response.data || {}), stateReason: response.data?.reason ?? updates.reason ?? row.stateReason }; updateLocalRow(row.participantId, next); setDrawerRow((current) => current?.participantId === row.participantId ? { ...current, ...next } : current); notify.success("Estado actualizado."); } catch (error) { notify.error(error.message); } finally { setBusyParticipant(""); }
+  };
+  const filteredRows = state.rows.filter((row) => attendanceTab === "ALL" || (row.attendance || "PENDING") === attendanceTab);
+  const allVisibleSelected = filteredRows.length > 0 && filteredRows.every((row) => selectedIds.includes(row.participantId));
+  const toggleAll = () => setSelectedIds(allVisibleSelected ? selectedIds.filter((id) => !filteredRows.some((row) => row.participantId === id)) : [...new Set([...selectedIds, ...filteredRows.map((row) => row.participantId)])]);
+  const applyBulk = async () => {
+    if (!selectedIds.length || bulkBusy) return;
+    setBulkBusy(true);
+    try { await api(`/judge/games/${selectedGameId}/participants/bulk-state`, { method: "PATCH", body: JSON.stringify({ participantIds: selectedIds, state: { attendance: bulkAttendance } }) }, token); setState((old) => { let nextStats = old.stats; const rows = old.rows.map((row) => { if (!selectedIds.includes(row.participantId)) return row; nextStats = shiftAttendanceStats(nextStats, row.attendance || "PENDING", bulkAttendance); return { ...row, attendance: bulkAttendance }; }); return { ...old, rows, stats: nextStats }; }); setSelectedIds([]); notify.success("Asistencia actualizada para la selección."); } catch (error) { notify.error(error.message); } finally { setBulkBusy(false); }
+  };
+  const stats = state.stats;
+  const tabs = [["ALL", "Todos", stats?.total], ["PRESENT", "Presentes", stats?.present], ["PENDING", "Pendientes", stats?.pending], ["ABSENT", "Ausentes", stats?.absent]];
+  const gameName = selectedGame?.game?.name || selectedGame?.name || "Videojuego asignado";
+  return <div className="judge-page judge-participants-page"><div className="judge-page-heading"><div><span className="judge-eyebrow">OPERACIÓN EN VIVO</span><h1>Participantes</h1><p>{gameName} · asistencia y elegibilidad de registros reales.</p></div><button type="button" className="judge-link-button" onClick={() => exportParticipants(filteredRows)} disabled={!filteredRows.length}>Exportar CSV</button></div><section className="judge-participant-stats" aria-label="Resumen de participantes">{[["Total", stats?.total, "total"], ["Presentes", stats?.present, "present"], ["Pendientes", stats?.pending, "pending"], ["Ausentes", stats?.absent, "absent"]].map(([title, value, tone]) => <article key={title} className={`judge-participant-stat is-${tone}`}><small>{title}</small><strong>{value === null || value === undefined ? <SkeletonBlock className="is-stat" width="34px" /> : value}</strong></article>)}</section>{state.error ? <EmptyState title="No se pudieron cargar los participantes" text={state.error} action={<button type="button" className="judge-primary-button" onClick={() => setRetryNonce((value) => value + 1)}>Reintentar</button>} /> : <section className="judge-section"><div className="judge-participant-toolbar"><div className="judge-search-wrap"><span aria-hidden="true">⌕</span><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Buscar por nombre, alias o equipo" aria-label="Buscar participantes" /></div><span className="judge-toolbar-count">{state.loading ? <SkeletonBlock width="110px" /> : `${filteredRows.length} visibles de ${state.pagination?.total ?? 0}`}</span></div><div className="judge-participant-tabs" role="tablist" aria-label="Filtrar por asistencia">{tabs.map(([value, text, count]) => <button key={value} type="button" role="tab" aria-selected={attendanceTab === value} className={attendanceTab === value ? "active" : ""} onClick={() => setAttendanceTab(value)}>{text}<b>{count === null || count === undefined ? "…" : count}</b></button>)}</div>{selectedIds.length > 0 && <div className="judge-bulk-toolbar is-active"><strong>{selectedIds.length} seleccionados</strong><select value={bulkAttendance} onChange={(event) => setBulkAttendance(event.target.value)} aria-label="Asistencia masiva"><option value="PRESENT">Marcar presentes</option><option value="PENDING">Marcar pendientes</option><option value="ABSENT">Marcar ausentes</option></select><button type="button" className="judge-primary-button" onClick={applyBulk} disabled={bulkBusy}>{bulkBusy ? "Actualizando…" : "Aplicar"}</button><button type="button" className="judge-link-button" onClick={() => setSelectedIds([])}>Cancelar</button></div>}{state.loading ? <ParticipantTableSkeleton /> : filteredRows.length ? <div className="judge-table-wrap"><table className="judge-table judge-participants-table"><thead><tr><th><input type="checkbox" checked={allVisibleSelected} onChange={toggleAll} aria-label="Seleccionar participantes visibles" /></th><th>Participante</th><th>Equipo</th><th>Asistencia</th><th>Elegibilidad</th><th>Acción</th></tr></thead><tbody>{filteredRows.map((row, index) => { const selected = selectedIds.includes(row.participantId); const busy = busyParticipant === row.participantId; const teamName = row.team_name || row.teamName || row.team?.name || "Individual"; return <tr key={`${row.participantId}-${row.registration_id || row.registrationId || index}`}><td><input type="checkbox" checked={selected} onChange={() => setSelectedIds((ids) => selected ? ids.filter((id) => id !== row.participantId) : [...ids, row.participantId])} aria-label={`Seleccionar ${row.name || "participante"}`} /></td><td><div className="judge-participant-cell"><ParticipantAvatar row={row} size="small" /><span><strong>{row.name || row.fullName || row.nickname || "Sin nombre"}</strong><small>{row.nickname || "Alias no disponible"}</small></span></div></td><td>{teamName}</td><td><select className="judge-attendance-select" value={row.attendance || "PENDING"} disabled={busy} onChange={(event) => updateParticipant(row, { attendance: event.target.value })} aria-label={`Asistencia de ${row.name || "participante"}`}>{Object.entries(participantAttendanceLabels).map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></td><td><ParticipantPill value={row.eligibility} labels={participantEligibilityLabels} /></td><td><button type="button" className="judge-link-button judge-detail-button" onClick={() => setDrawerRow(row)}>Ver detalles</button></td></tr>; })}</tbody></table></div> : <EmptyState title={search.trim() || attendanceTab !== "ALL" ? "No hay resultados" : "No hay participantes registrados"} text={search.trim() || attendanceTab !== "ALL" ? "Prueba con otra búsqueda o filtro." : "El videojuego todavía no tiene inscripciones disponibles."} />}{state.pagination?.totalPages > 1 && <div className="judge-pagination"><button type="button" className="judge-link-button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Anterior</button><span>Página {page} de {state.pagination.totalPages}</span><button type="button" className="judge-link-button" disabled={page >= state.pagination.totalPages} onClick={() => setPage((value) => value + 1)}>Siguiente</button></div>}</section>}<ParticipantDrawer row={drawerRow} onClose={() => setDrawerRow(null)} busy={busyParticipant === drawerRow?.participantId} onUpdate={(updates) => drawerRow && updateParticipant(drawerRow, updates)} /></div>;
 }
 
 function LegacyCompetitionActions({ item, api, token, notify, onRefresh, onEdit }) {
@@ -1715,6 +1820,30 @@ function CompetitionDetailsDrawerV2({ item, api, token, onClose, onEdit }) {
 
 function CompetitionContextMenuV2({ item, api, token, notify, onRefresh, onDetails, onEdit }) {
   const [busy, setBusy] = useState(false);
+  const menuRef = useRef(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [opensUp, setOpensUp] = useState(false);
+  useEffect(() => {
+    if (!menuOpen) { setOpensUp(false); return undefined; }
+    const updatePlacement = () => {
+      const details = menuRef.current;
+      const summary = details?.querySelector('summary');
+      const panel = details?.querySelector('.judge-competition-menu-panel');
+      if (!details?.open || !summary || !panel) return;
+      const summaryRect = summary.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - summaryRect.bottom;
+      const panelHeight = panel.getBoundingClientRect().height;
+      setOpensUp(spaceBelow < panelHeight + 12 && summaryRect.top > spaceBelow);
+    };
+    const frame = window.requestAnimationFrame(updatePlacement);
+    window.addEventListener('resize', updatePlacement);
+    window.addEventListener('scroll', updatePlacement, true);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('resize', updatePlacement);
+      window.removeEventListener('scroll', updatePlacement, true);
+    };
+  }, [menuOpen]);
   const run = async (path, body, message, method = 'POST') => { setBusy(true); try { await api(path, { method, body: JSON.stringify(body || {}) }, token); notify.success(message); await onRefresh?.(); } catch (error) { notify.error(error.message); } finally { setBusy(false); } };
   const canDelete = policyAllowed(item, 'canDeleteDraft');
   const canArchive = policyAllowed(item, 'canArchiveCompetition');
@@ -1724,7 +1853,7 @@ function CompetitionContextMenuV2({ item, api, token, notify, onRefresh, onDetai
   const canCancel = policyAllowed(item, 'canCancelCompetition');
   const canDuplicate = policyAllowed(item, 'canDuplicateCompetition');
   const cancel = () => { const reason = window.prompt('Motivo obligatorio de cancelación'); if (reason?.trim()) run(`/judge/competitions/${item.id}/status`, { status: 'CANCELLED', reason: reason.trim() }, 'Competición cancelada.', 'PATCH'); };
-  return <details className="judge-competition-menu"><summary aria-label={`Más acciones para ${item.name}`}><Icon name="ellipsis-vertical" size={18} /></summary><div className="judge-competition-menu-panel"><button type="button" disabled={busy} onClick={onDetails}>Ver detalles</button>{canEditCompetitionV2(item) && <button type="button" disabled={busy} onClick={() => onEdit?.(item)}>Editar configuración</button>}{canReset && <button type="button" disabled={busy} onClick={() => run(`/judge/competitions/${item.id}/organization/reset`, null, 'Organización reiniciada.')}>Reiniciar organización</button>}{canRestore && <button type="button" disabled={busy} onClick={() => run(`/judge/competitions/${item.id}/restore`, null, 'Competición restaurada.', 'PATCH')}>Restaurar</button>}{canReopen && <button type="button" disabled={busy} onClick={() => window.confirm('Se reabrirá como borrador para revisión. ¿Continuar?') && run(`/judge/competitions/${item.id}/reopen`, null, 'Competición reabierta como borrador.', 'PATCH')}>Reabrir como borrador</button>}{canDuplicate && <button type="button" disabled={busy} onClick={() => window.confirm('¿Duplicar esta competición como borrador?') && run(`/judge/competitions/${item.id}/duplicate`, null, 'Competición duplicada como borrador.')}>Duplicar</button>}{(canArchive || canDelete || canCancel) && <div className="judge-menu-divider" />}{canArchive && <button type="button" disabled={busy} onClick={() => window.confirm('¿Archivar esta competición? Se conservará su historial.') && run(`/judge/competitions/${item.id}/archive`, null, 'Competición archivada.', 'PATCH')}>Archivar</button>}{canDelete && <button type="button" disabled={busy} onClick={() => window.confirm('¿Eliminar este borrador? Esta acción no se puede deshacer.') && run(`/judge/competitions/${item.id}`, null, 'Borrador eliminado.', 'DELETE')}>Eliminar borrador</button>}{canCancel && <button type="button" disabled={busy} onClick={cancel}>Cancelar competición</button>}</div></details>;
+  return <details ref={menuRef} onToggle={(event) => setMenuOpen(event.currentTarget.open)} className={opensUp ? 'judge-competition-menu is-open-up' : 'judge-competition-menu'}><summary aria-label={`Más acciones para ${item.name}`}><Icon name="ellipsis-vertical" size={18} /></summary><div className="judge-competition-menu-panel"><button type="button" disabled={busy} onClick={onDetails}>Ver detalles</button>{canEditCompetitionV2(item) && <button type="button" disabled={busy} onClick={() => onEdit?.(item)}>Editar configuración</button>}{canReset && <button type="button" disabled={busy} onClick={() => run(`/judge/competitions/${item.id}/organization/reset`, null, 'Organización reiniciada.')}>Reiniciar organización</button>}{canRestore && <button type="button" disabled={busy} onClick={() => run(`/judge/competitions/${item.id}/restore`, null, 'Competición restaurada.', 'PATCH')}>Restaurar</button>}{canReopen && <button type="button" disabled={busy} onClick={() => window.confirm('Se reabrirá como borrador para revisión. ¿Continuar?') && run(`/judge/competitions/${item.id}/reopen`, null, 'Competición reabierta como borrador.', 'PATCH')}>Reabrir como borrador</button>}{canDuplicate && <button type="button" disabled={busy} onClick={() => window.confirm('¿Duplicar esta competición como borrador?') && run(`/judge/competitions/${item.id}/duplicate`, null, 'Competición duplicada como borrador.')}>Duplicar</button>}{(canArchive || canDelete || canCancel) && <div className="judge-menu-divider" />}{canArchive && <button type="button" disabled={busy} onClick={() => window.confirm('¿Archivar esta competición? Se conservará su historial.') && run(`/judge/competitions/${item.id}/archive`, null, 'Competición archivada.', 'PATCH')}>Archivar</button>}{canDelete && <button type="button" disabled={busy} onClick={() => window.confirm('¿Eliminar este borrador? Esta acción no se puede deshacer.') && run(`/judge/competitions/${item.id}`, null, 'Borrador eliminado.', 'DELETE')}>Eliminar borrador</button>}{canCancel && <button type="button" disabled={busy} onClick={cancel}>Cancelar competición</button>}</div></details>;
 }
 
 function CompetitionActionsV2({ item, api, token, notify, onRefresh, onEdit, onDetails }) {
@@ -2021,7 +2150,7 @@ function CompetitionsPage({ rows, api, token, notify, selectedGameId, selectedGa
           api={api}
           token={token}
           notify={notify}
-          onCreated={(item) => setList((current) => bySelectedGame([item, ...current]))}
+          onCreated={(item) => { setList((current) => editing ? current.map((row) => row.id === item.id ? item : row) : bySelectedGame([item, ...current])); if (editing) setEditing(null); }}
           competition={editing}
           onClose={() => setEditing(null)}
         />
@@ -3205,6 +3334,14 @@ export function JudgeLayout({
       current = false;
     };
   }, [api, token]);
+  useEffect(() => {
+    if (!selectedGameId) return undefined;
+    let current = true;
+    api(`/judge/dashboard?gameId=${encodeURIComponent(selectedGameId)}`, {}, token)
+      .then((response) => { if (current) setDashboard(response.data); })
+      .catch((exception) => { if (current) setError(exception.message); });
+    return () => { current = false; };
+  }, [api, token, selectedGameId]);
   const updateGame = (nextGame) =>
     setGames((current) =>
       current.map((item) =>

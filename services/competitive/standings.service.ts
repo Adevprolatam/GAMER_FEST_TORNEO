@@ -50,7 +50,7 @@ export class StandingsEngine {
       if (competitors.length > 2 || result.entries?.length > 2) {
         const valid = competitors.map((competitor: any) => ({ competitor, row: ensure(keyOf(competitor), competitor), entry: entries.get(keyOf(competitor)) })).filter((item: any) => item.row && item.entry);
         if (!valid.length) continue;
-        for (const item of valid) { const row = item.row; const entry = item.entry; row.played += 1; row.pointsFor += Number(entry.score || 0); row.eliminations += Number(entry.eliminations || 0); row.points += Number(entry.points ?? result.points?.[item.competitor.competitorKey] ?? 0); row.positionPoints += Number(entry.points ?? 0); if (entry.placement === 1) row.wins += 1; else row.losses += 1; for (const other of valid) if (other !== item) row.headToHeadByOpponent[keyOf(other.competitor)] = (row.headToHeadByOpponent[keyOf(other.competitor)] || 0) + Number(entry.points ?? 0); }
+        for (const item of valid) { const row = item.row; const entry = item.entry; row.played += 1; row.pointsFor += Number(entry.score || 0); row.eliminations += Number(entry.eliminations || 0); row.points += Number(entry.points ?? result.points?.[item.competitor.competitorKey] ?? 0); row.positionPoints += Number(entry.positionPoints ?? entry.points ?? 0); if (entry.placement === 1) row.wins += 1; else row.losses += 1; for (const other of valid) if (other !== item) row.headToHeadByOpponent[keyOf(other.competitor)] = (row.headToHeadByOpponent[keyOf(other.competitor)] || 0) + Number(entry.points ?? 0); }
         continue;
       }
       const a = ensure(keyOf(competitors[0]), competitors[0]); const b = ensure(keyOf(competitors[1]), competitors[1]); if (!a || !b) continue;

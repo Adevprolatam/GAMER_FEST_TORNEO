@@ -122,12 +122,34 @@ export function generateDoubleElimination(selected: SelectedCompetitor[], config
   return { draft: { ...draft(phase, nodes, edges, assignments), phaseInstances: [{ id: `${phase.id}-instance`, phaseConfigId: phase.id, order: phase.order, kind: 'DOUBLE_ELIMINATION' }] }, effectiveConfigurations: { [phase.id]: effectiveFor(config, phase.id, 0) } };
 }
 
-export function generateMultiCompetitorLobbies(selected: SelectedCompetitor[], config: CompetitiveConfig): GeneratedStructure {
+function generateBalancedLobbies(selected: SelectedCompetitor[], config: CompetitiveConfig): GeneratedStructure {
   const phase = phaseFor(config, config.format.kind === 'POINTS_TABLE' ? 'POINTS_TABLE' : 'LOBBY') || config.phases[0]; if (!phase) throw new Error('LOBBY_PHASE_REQUIRED');
   const capacity = Number(phase.lobbySize || phase.match?.competitorsPerMatch || config.defaults.match.competitorsPerMatch); if (capacity < 2) throw new Error('LOBBY_CAPACITY_INVALID');
+  const ordered = [...selected];
+  if (phase.distribution === 'REPRODUCIBLE_DRAW') ordered.sort((a, b) => `${phase.seed || ''}:${a.competitorKey}`.localeCompare(`${phase.seed || ''}:${b.competitorKey}`));
+  if (phase.distribution === 'RANDOM') for (let index = ordered.length - 1; index > 0; index -= 1) { const swap = Math.floor(Math.random() * (index + 1)); [ordered[index], ordered[swap]] = [ordered[swap], ordered[index]]; }
+  const lobbyCount = Math.max(1, Math.ceil(ordered.length / capacity));
+  const lobbies = Array.from({ length: lobbyCount }, () => [] as SelectedCompetitor[]);
+  ordered.forEach((item, index) => lobbies[index % lobbyCount].push(item));
   const scoredMatches = Number(phase.scoredMatches || 1); const nodes: CompetitiveDraftNode[] = []; const assignments: CompetitiveDraftAssignment[] = [];
-  for (let matchRound = 0; matchRound < scoredMatches; matchRound += 1) for (let index = 0; index < selected.length; index += capacity) {
-    const members = selected.slice(index, index + capacity); if (members.length < 2) continue; const lobbyId = `${phase.id}-lobby-${Math.floor(index / capacity) + 1}`; const nodeId = `${lobbyId}-match-${matchRound + 1}`;
+  for (let matchRound = 0; matchRound < scoredMatches; matchRound += 1) for (let lobbyIndex = 0; lobbyIndex < lobbies.length; lobbyIndex += 1) {
+    const members = lobbies[lobbyIndex]; if (members.length < 2) continue; const lobbyId = `${phase.id}-lobby-${lobbyIndex + 1}`; const nodeId = `${lobbyId}-match-${matchRound + 1}`;
+    const node: CompetitiveDraftNode = { id: nodeId, type: 'MATCH', phaseId: phase.id, groupId: null, roundIndex: matchRound, roundId: `scored-${matchRound + 1}`, number: lobbyIndex + 1, label: `Lobby ${lobbyIndex + 1} - Partida ${matchRound + 1}`, x: 40 + matchRound * 320, y: 40 + lobbyIndex * 210, slots: members.map((item, slot) => ({ index: slot, source: participant(item.competitorKey) })), scheduleDraft: null, status: 'READY', lobbyId, metadata: { nodeKind: 'LOBBY', capacity, scoredMatches } };
+    nodes.push(node); members.forEach((item, slot) => assignments.push({ nodeId, slot, competitorKey: item.competitorKey }));
+  }
+  return { draft: { ...draft(phase, nodes, [], assignments), phaseInstances: [{ id: `${phase.id}-instance`, phaseConfigId: phase.id, order: phase.order, kind: phase.kind }] }, effectiveConfigurations: { [phase.id]: effectiveFor(config, phase.id, 0) } };
+}
+
+export function generateMultiCompetitorLobbies(selected: SelectedCompetitor[], config: CompetitiveConfig): GeneratedStructure {
+  return generateBalancedLobbies(selected, config);
+  const phase = phaseFor(config, config.format.kind === 'POINTS_TABLE' ? 'POINTS_TABLE' : 'LOBBY') || config.phases[0]; if (!phase) throw new Error('LOBBY_PHASE_REQUIRED');
+  const capacity = Number(phase.lobbySize || phase.match?.competitorsPerMatch || config.defaults.match.competitorsPerMatch); if (capacity < 2) throw new Error('LOBBY_CAPACITY_INVALID');
+  const ordered = [...selected];
+  if (phase.distribution === 'REPRODUCIBLE_DRAW') ordered.sort((a, b) => `${phase.seed || ''}:${a.competitorKey}`.localeCompare(`${phase.seed || ''}:${b.competitorKey}`));
+  if (phase.distribution === 'RANDOM') for (let index = ordered.length - 1; index > 0; index -= 1) { const swap = Math.floor(Math.random() * (index + 1)); [ordered[index], ordered[swap]] = [ordered[swap], ordered[index]]; }
+  const scoredMatches = Number(phase.scoredMatches || 1); const nodes: CompetitiveDraftNode[] = []; const assignments: CompetitiveDraftAssignment[] = [];
+  for (let matchRound = 0; matchRound < scoredMatches; matchRound += 1) for (let index = 0; index < ordered.length; index += capacity) {
+    const members = ordered.slice(index, index + capacity); if (members.length < 2) continue; const lobbyId = `${phase.id}-lobby-${Math.floor(index / capacity) + 1}`; const nodeId = `${lobbyId}-match-${matchRound + 1}`;
     const node: CompetitiveDraftNode = { id: nodeId, type: 'MATCH', phaseId: phase.id, groupId: null, roundIndex: matchRound, roundId: `scored-${matchRound + 1}`, number: Math.floor(index / capacity) + 1, label: `Lobby ${Math.floor(index / capacity) + 1} · Partida ${matchRound + 1}`, x: 40 + matchRound * 320, y: 40 + Math.floor(index / capacity) * 210, slots: members.map((item, slot) => ({ index: slot, source: participant(item.competitorKey) })), scheduleDraft: null, status: 'READY', lobbyId, metadata: { nodeKind: 'LOBBY', capacity, scoredMatches } };
     nodes.push(node); members.forEach((item, slot) => assignments.push({ nodeId, slot, competitorKey: item.competitorKey }));
   }

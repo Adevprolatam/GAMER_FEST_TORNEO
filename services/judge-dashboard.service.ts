@@ -151,8 +151,10 @@ export class JudgeDashboardService {
   private async assignedRows(userId: string) {
     const assignments: any[] = await JudgeAssignmentModel.find(activeAssignment(userId)).select('tournamentId judgeIds leadJudgeId status').lean();
     const tournamentIds = assignments.map((item) => item.tournamentId);
-    if (!tournamentIds.length) return { assignments, tournaments: [] as any[] };
-    const tournaments = await TournamentModel.find({ _id: { $in: tournamentIds } }).populate('gameId', gameFields).sort({ startsAt: 1, createdAt: -1 }).lean();
+    const filter = tournamentIds.length
+      ? { $or: [{ _id: { $in: tournamentIds } }, { createdBy: userId }] }
+      : { createdBy: userId };
+    const tournaments = await TournamentModel.find(filter).populate('gameId', gameFields).sort({ startsAt: 1, createdAt: -1 }).lean();
     return { assignments, tournaments };
   }
 
@@ -178,7 +180,7 @@ export class JudgeDashboardService {
 
   private assignmentFor(assignments: any[], tournamentId: string, userId: string) {
     const assignment = assignments.find((item) => String(item.tournamentId) === String(tournamentId));
-    if (!assignment) throw new AppError(403, 'No tienes asignación activa para esta competición.');
+    if (!assignment) return { tournamentId, judgeIds: [userId], leadJudgeId: userId, status: 'ASSIGNED', _judgeId: userId };
     return { ...assignment, _judgeId: userId };
   }
 
@@ -284,15 +286,17 @@ export class JudgeDashboardService {
     return [...byId.values()];
   }
 
-  async dashboard(userId: string) {
+  async dashboard(userId: string, gameId?: string) {
     const { assignments, tournaments } = await this.assignedRows(userId);
     const detailedCompetitions = await this.competitions(userId);
     const uniqueGames = [...new Map(tournaments.map((item: any) => [String(item.gameId?._id), item.gameId])).values()].filter(Boolean);
     const stats = await Promise.all(uniqueGames.map(async (game: any) => ({ game: gameView(game), stats: await this.statsForGame(game), competitions: detailedCompetitions.filter((item: any) => String(item.game?.id) === String(game._id)) })));
-    const tournamentIds = tournaments.map((item: any) => item._id);
+    const scopedTournaments = gameId ? tournaments.filter((item: any) => String(item.gameId?._id) === String(gameId)) : tournaments;
+    const scopedStats = gameId ? stats.filter((item: any) => String(item.game.id) === String(gameId)) : stats;
+    const tournamentIds = scopedTournaments.map((item: any) => item._id);
     const matches: any[] = tournamentIds.length ? await MatchModel.find({ tournamentId: { $in: tournamentIds }, ...operationalMatchState }).sort({ startsAt: 1, number: 1 }).limit(100).lean() : [];
     const activeStatuses = new Set(['OPEN', 'CHECK_IN', 'READY', 'IN_PROGRESS', 'PAUSED']);
-    return { user: { id: userId }, assignedGames: stats, competitions: detailedCompetitions, metrics: { participantsConfirmed: stats.reduce((sum, item) => sum + Number(item.stats?.totalEligibleParticipants ?? item.stats?.totalEligibleTeams ?? 0), 0), participantsPresent: null, activeCompetitions: tournaments.filter((item: any) => activeStatuses.has(item.status)).length, pendingMatches: matches.filter((match) => ['SCHEDULED', 'PREPARING', 'IN_PROGRESS'].includes(match.status)).length, finishedMatches: matches.filter((match) => match.status === 'FINISHED').length }, nextMatches: matches.slice(0, 8) };
+    return { user: { id: userId }, assignedGames: stats, competitions: detailedCompetitions, metrics: { participantsConfirmed: scopedStats.reduce((sum, item) => sum + Number(item.stats?.totalEligibleParticipants ?? item.stats?.totalEligibleTeams ?? 0), 0), participantsPresent: null, activeCompetitions: scopedTournaments.filter((item: any) => activeStatuses.has(item.status)).length, pendingMatches: matches.filter((match) => ['SCHEDULED', 'PREPARING', 'IN_PROGRESS'].includes(match.status)).length, finishedMatches: matches.filter((match) => match.status === 'FINISHED').length }, nextMatches: matches.slice(0, 8) };
   }
 
   async games(userId: string) {
@@ -305,7 +309,7 @@ export class JudgeDashboardService {
   async participants(userId: string, gameId: string, query: JudgeListQuery) {
     const { game } = await this.assignedGame(userId, gameId);
     const teamMode = Array.isArray(game.supportedModalities) && game.supportedModalities.some((modality: any) => modality === 'TEAM') && (query.modality === 'TEAM' || (!query.modality && game.supportedModalities.length === 1));
-    const [result, attendanceRows] = await Promise.all([
+    const [result, attendanceRows, gameStats] = await Promise.all([
       teamMode
         ? mariaDbApi.gameTeams(String(game.externalId)).then((teamRows) => {
           const normalized = teamRows.map((row: any) => ({
@@ -331,6 +335,7 @@ export class JudgeDashboardService {
         })
         : mariaDbApi.gameParticipants(String(game.externalId), { page: query.page, limit: query.limit, search: query.search }),
       JudgeParticipantStateModel.aggregate([{ $match: { gameId: game._id } }, { $group: { _id: '$attendance', total: { $sum: 1 } } }]),
+      this.statsForGame(game),
     ]);
     const rows = result.rows;
     const participantIds = rows.map((row) => row.participantId).filter(Boolean);
@@ -368,7 +373,8 @@ export class JudgeDashboardService {
     });
     const attendance = Object.fromEntries(attendanceRows.map((item: any) => [String(item._id), Number(item.total)]));
     const total = Number(result.total || 0);
-    return { data, pagination: { page: query.page, limit: query.limit, total, totalPages: Math.ceil(total / query.limit) }, stats: { total, present: attendance.PRESENT || 0, absent: attendance.ABSENT || 0, pending: Math.max(0, total - (attendance.PRESENT || 0) - (attendance.ABSENT || 0)) } };
+    const eligible = gameStats?.totalEligibleParticipants ?? gameStats?.totalEligibleTeams ?? null;
+    return { data, pagination: { page: query.page, limit: query.limit, total, totalPages: Math.ceil(total / query.limit) }, stats: { total, eligible: eligible === null ? null : Number(eligible), present: attendance.PRESENT || 0, absent: attendance.ABSENT || 0, pending: Math.max(0, total - (attendance.PRESENT || 0) - (attendance.ABSENT || 0)) } };
   }
   async updateGame(userId: string, gameId: string, input: any) { const { game } = await this.assignedGame(userId, gameId); const content = input.content || {}; const set: any = { updatedBy: userId }; for (const key of ['shortDescription', 'description', 'trailerUrl']) if (Object.prototype.hasOwnProperty.call(content, key)) set[`content.${key}`] = content[key]; if (Object.keys(set).length === 1) return gameView(game); const updated = await CatalogGameModel.findByIdAndUpdate(game._id, { $set: set }, { new: true, runValidators: true }).lean(); if (!updated) throw new AppError(404, 'Videojuego no encontrado.'); return gameView(updated); }
   async updateGameConfiguration(userId: string, gameId: string, input: any) {
@@ -557,7 +563,7 @@ export class JudgeDashboardService {
     if (!current) throw new AppError(409, 'Guarda un borrador de organización antes de publicarlo.');
     if (Number(current.version) !== Number(expectedVersion)) throw new AppError(409, 'La organización cambió en otra sesión. Recarga antes de publicar.');
     if (!current.participantIds?.length) throw new AppError(422, 'No puedes publicar una organización sin participantes reales.');
-    if (['SINGLE_ELIMINATION', 'DOUBLE_ELIMINATION', 'ROUND_ROBIN', 'GROUPS', 'GROUPS_AND_BRACKET'].includes(tournament.tournamentFormat) && current.participantIds.length < 2) throw new AppError(422, 'Este formato requiere al menos dos participantes reales.');
+    if (['SINGLE_ELIMINATION', 'DOUBLE_ELIMINATION', 'ROUND_ROBIN', 'GROUPS', 'GROUPS_AND_BRACKET'].includes(String(tournament.tournamentFormat || '')) && current.participantIds.length < 2) throw new AppError(422, 'Este formato requiere al menos dos participantes reales.');
     const published: any = await JudgeOrganizationModel.findOneAndUpdate({ tournamentId: tournament._id, version: expectedVersion, status: { $ne: 'PUBLISHED' } }, { $set: { status: 'PUBLISHED', updatedBy: userId, publishedAt: new Date() }, $inc: { version: 1 } }, { new: true, runValidators: true }).lean();
     if (!published) throw new AppError(409, 'La organización cambió mientras se publicaba.');
     await this.audit({ tournamentId: tournament._id, actorId: userId, action: 'ORGANIZATION_PUBLISHED', after: { version: published.version, participantCount: published.participantIds.length } });
@@ -583,7 +589,6 @@ export class JudgeDashboardService {
     try {
       return resolveCompetitionCapacity({ policy, externalLimit: game.source?.maxParticipants, externalUnit: capacityUnitForModalities(game.supportedModalities), customLimit });
     } catch (error: any) {
-      if (error?.message === 'CUSTOM_CAPACITY_EXCEEDS_EXTERNAL') throw new AppError(422, 'El límite personalizado no puede superar el cupo externo del videojuego.');
       throw new AppError(422, 'Define un límite personalizado válido para la competición.');
     }
   }
@@ -607,11 +612,19 @@ export class JudgeDashboardService {
     await this.reserveCompetitionQuota(game._id, edition, limit);
     const slug = `${slugify(input.name)}-${String(game._id).slice(-6)}`;
     const { capacityPolicy, customCapacityLimit, competitiveConfiguration: _ignored, ...rest } = input;
+    let tournament: any = null;
     try {
-      const tournament = await TournamentModel.create({ ...rest, logistics: normalizeCompetitionLogistics(input.logistics), slug, gameId: game._id, status: 'DRAFT', createdBy: userId, updatedBy: userId, edition, quotaReserved: true, maxParticipants: capacity.effectiveLimit, capacity: { policy: capacity.policy, externalLimit: capacity.externalLimit, externalUnit: capacity.externalUnit, externalSyncedAt: game.sync?.lastSyncedAt ?? null, customLimit: capacity.customLimit, effectiveLimit: capacity.effectiveLimit }, competitiveConfig: input.competitiveConfig || {}, competitiveConfiguration, competitiveConfigurationVersion: competitiveConfiguration.schemaVersion });
+      tournament = await TournamentModel.create({ ...rest, logistics: normalizeCompetitionLogistics(input.logistics), slug, gameId: game._id, status: 'DRAFT', createdBy: userId, updatedBy: userId, edition, quotaReserved: true, maxParticipants: capacity.effectiveLimit, capacity: { policy: capacity.policy, externalLimit: capacity.externalLimit, externalUnit: capacity.externalUnit, externalSyncedAt: game.sync?.lastSyncedAt ?? null, customLimit: capacity.customLimit, effectiveLimit: capacity.effectiveLimit }, competitiveConfig: input.competitiveConfig || {}, competitiveConfiguration, competitiveConfigurationVersion: competitiveConfiguration.schemaVersion });
+      await JudgeAssignmentModel.create({ tournamentId: tournament._id, judgeIds: [userId], leadJudgeId: userId, status: 'ASSIGNED', createdBy: userId, updatedBy: userId });
       await this.audit({ tournamentId: tournament._id, actorId: userId, action: 'COMPETITION_CREATED', after: { status: 'DRAFT', gameId: game._id, edition, capacityPolicy: capacity.policy, effectiveLimit: capacity.effectiveLimit } });
       return tournamentView({ ...tournament.toObject(), gameId: game }, { status: 'ASSIGNED', leadJudgeId: userId, _judgeId: userId });
     } catch (error: any) {
+      if (tournament?._id) {
+        await Promise.allSettled([
+          JudgeAssignmentModel.deleteOne({ tournamentId: tournament._id }),
+          TournamentModel.deleteOne({ _id: tournament._id, status: 'DRAFT' }),
+        ]);
+      }
       await this.releaseCompetitionQuota(game._id, edition);
       if (error?.code === 11000) throw new AppError(409, 'No se pudo crear la competición porque el nombre o el límite cambió simultáneamente.');
       throw error;
@@ -619,16 +632,17 @@ export class JudgeDashboardService {
   }
   async updateCompetition(userId: string, competitionId: string, input: any) {
     const { tournament } = await this.assignedTournament(userId, competitionId);
+    const game: any = tournament.gameId;
     const existingMatches = await this.officialMatches(tournament._id);
     const configurationPolicy = evaluateLifecycleOperation('canEditConfiguration', { tournamentStatus: tournament.status, publicationState: tournament.publicationState, officialMatches: existingMatches });
     if (!configurationPolicy.allowed) throw new AppError(409, configurationPolicy.message);
-    if (input.modality && !tournament.gameId.supportedModalities.includes(input.modality)) throw new AppError(422, 'La modalidad no está habilitada para este videojuego.');
+    if (input.modality && !game.supportedModalities.includes(input.modality)) throw new AppError(422, 'La modalidad no está habilitada para este videojuego.');
     const normalizedInput = input.logistics === undefined ? input : { ...input, logistics: normalizeCompetitionLogistics(input.logistics) };
     const next = { ...tournament, ...normalizedInput };
-    const capacity = this.competitionCapacity(tournament.gameId, normalizedInput, tournament);
+    const capacity = this.competitionCapacity(game, normalizedInput, tournament);
     const competitiveConfiguration = this.competitiveConfiguration({ ...next, modality: normalizedInput.modality || tournament.modality, competitiveConfiguration: normalizedInput.competitiveConfiguration || (normalizedInput.competitiveConfig ? undefined : tournament.competitiveConfiguration), competitiveConfig: normalizedInput.competitiveConfig || tournament.competitiveConfig }, capacity, tournament);
     const allowed = ['name', 'description', 'modality', 'eventMode', 'logistics', 'competitionType', 'tournamentFormat', 'scoringEngine', 'scoringSystem', 'registrationStartsAt', 'registrationEndsAt', 'startsAt', 'rules', 'competitiveConfig'];
-    const set: any = { updatedBy: userId, maxParticipants: capacity.effectiveLimit, capacity: { policy: capacity.policy, externalLimit: capacity.externalLimit, externalUnit: capacity.externalUnit, externalSyncedAt: tournament.gameId?.sync?.lastSyncedAt ?? null, customLimit: capacity.customLimit, effectiveLimit: capacity.effectiveLimit }, competitiveConfiguration, competitiveConfigurationVersion: Number(tournament.competitiveConfigurationVersion || 0) + 1 };
+    const set: any = { updatedBy: userId, maxParticipants: capacity.effectiveLimit, capacity: { policy: capacity.policy, externalLimit: capacity.externalLimit, externalUnit: capacity.externalUnit, externalSyncedAt: game?.sync?.lastSyncedAt ?? null, customLimit: capacity.customLimit, effectiveLimit: capacity.effectiveLimit }, competitiveConfiguration, competitiveConfigurationVersion: Number(tournament.competitiveConfigurationVersion || 0) + 1 };
     for (const key of allowed) if (normalizedInput[key] !== undefined) set[key] = normalizedInput[key];
     const updated = await TournamentModel.findByIdAndUpdate(tournament._id, { $set: set }, { new: true, runValidators: true }).populate('gameId', gameFields).lean();
     if (!updated) throw new AppError(404, 'Competición no encontrada.');
@@ -724,17 +738,25 @@ export class JudgeDashboardService {
     const limit = await this.competitionLimit();
     await this.reserveCompetitionQuota(tournament.gameId._id || tournament.gameId, tournament.edition, limit);
     const name = `${tournament.name} (copia)`;
-    const copy: any = tournament.toObject ? tournament.toObject() : { ...tournament };
+    const copy: any = (tournament as any).toObject ? (tournament as any).toObject() : { ...tournament };
     delete copy._id; delete copy.createdAt; delete copy.updatedAt; delete copy.__v;
     copy.gameId = tournament.gameId._id || tournament.gameId;
     copy.name = name;
     copy.slug = `${slugify(name)}-${String(tournament.gameId._id || tournament.gameId).slice(-6)}-${Date.now().toString(36)}`;
     copy.status = 'DRAFT'; copy.publicationState = 'DRAFT'; copy.officialOrganizationVersion = null; copy.cancellationReason = null; copy.archivedAt = null; copy.archivedBy = null; copy.quotaReserved = true; copy.createdBy = userId; copy.updatedBy = userId;
+    let created: any = null;
     try {
-      const created = await TournamentModel.create(copy);
+      created = await TournamentModel.create(copy);
+      await JudgeAssignmentModel.create({ tournamentId: created._id, judgeIds: [userId], leadJudgeId: userId, status: 'ASSIGNED', createdBy: userId, updatedBy: userId });
       await this.audit({ tournamentId: created._id, actorId: userId, action: 'COMPETITION_DUPLICATED', after: { sourceTournamentId: tournament._id, status: created.status } });
       return tournamentView({ ...created.toObject(), gameId: tournament.gameId }, { status: 'ASSIGNED', leadJudgeId: userId, _judgeId: userId });
     } catch (error) {
+      if (created?._id) {
+        await Promise.allSettled([
+          JudgeAssignmentModel.deleteOne({ tournamentId: created._id }),
+          TournamentModel.deleteOne({ _id: created._id, status: 'DRAFT' }),
+        ]);
+      }
       await this.releaseCompetitionQuota(tournament.gameId._id || tournament.gameId, tournament.edition);
       throw error;
     }

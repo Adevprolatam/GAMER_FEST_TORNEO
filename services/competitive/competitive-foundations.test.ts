@@ -3,6 +3,8 @@ import { adaptLegacyTournamentConfig, resolveEffectivePhaseConfig, validateCompe
 import { buildCompetitorKey, buildExternalScopeKey, normalizeExternalParticipantIdentity, parseCompetitorKey } from '../../utils/competitive-identities.js';
 import { capabilityIssues, isExecutableFormat, listCompetitiveCapabilities } from './capabilities.service.js';
 import { normalizeLegacyMatch, normalizeLegacyOrganization } from './legacy-adapters.js';
+import { generateInitialStructure } from './structure-generator.service.js';
+import { compileDraftToMatches } from './match-compiler.service.js';
 
 const baseConfig = {
   schemaVersion: 1 as const,
@@ -48,11 +50,45 @@ describe('competitive foundations', () => {
     expect(effective.scoring.mode).toBe('GAME_WINS');
   });
 
+  it('accepts omitted, null and valid termination layers while rejecting invalid objects', () => {
+    const inherited = {
+      ...baseConfig,
+      defaults: { ...baseConfig.defaults, termination: { allowForfeit: false, timeLimitMinutes: 10 } },
+      phases: [{ ...baseConfig.phases[0], rounds: [{ id: 'final', order: 1 }] }],
+    };
+    const inheritedResult = validateCompetitiveConfig(inherited);
+    expect(inheritedResult.issues).toEqual([]);
+    expect(resolveEffectivePhaseConfig(inheritedResult.config!, 'main').termination).toMatchObject({ allowForfeit: false, timeLimitMinutes: 10 });
+
+    const explicitAbsence = validateCompetitiveConfig({
+      ...inherited,
+      phases: [{ ...inherited.phases[0], termination: null, rounds: [{ id: 'final', order: 1, termination: { timeLimitMinutes: 5 } }] }],
+    });
+    expect(explicitAbsence.issues).toEqual([]);
+    expect(resolveEffectivePhaseConfig(explicitAbsence.config!, 'main').termination).toMatchObject({ allowForfeit: true, timeLimitMinutes: null });
+    expect(resolveEffectivePhaseConfig(explicitAbsence.config!, 'main', 'final').termination).toMatchObject({ allowForfeit: true, timeLimitMinutes: 5 });
+
+    const persistedOverride = validateCompetitiveConfig({
+      ...inherited,
+      phases: [{ ...inherited.phases[0], termination: { timeLimitOutcome: null, allowForfeit: null, allowDisqualification: null, allowArbitralDecision: null, maxAdditionalUnits: null } }],
+    });
+    expect(persistedOverride.issues).toEqual([]);
+    expect(resolveEffectivePhaseConfig(persistedOverride.config!, 'main').termination).toMatchObject({ allowForfeit: false, timeLimitMinutes: 10 });
+
+    const invalid = validateCompetitiveConfig({ ...baseConfig, defaults: { ...baseConfig.defaults, termination: { allowForfeit: 'yes' } } });
+    expect(invalid.issues.some((item) => item.code === 'INVALID_SCHEMA' && item.path === 'defaults.termination.allowForfeit')).toBe(true);
+  });
+
   it('accepts the supported BO1, BO3 and BO5 series shapes', () => {
     for (const [seriesFormat, winsRequired] of [['BO1', 1], ['BO3', 2], ['BO5', 3]] as const) {
       const result = validateCompetitiveConfig({ ...baseConfig, defaults: { ...baseConfig.defaults, match: { ...baseConfig.defaults.match, seriesFormat, winsRequired } } });
       expect(result.issues).toEqual([]);
     }
+  });
+
+  it('rejects duplicate tie-breakers in the canonical configuration', () => {
+    const result = validateCompetitiveConfig({ ...baseConfig, defaults: { ...baseConfig.defaults, classification: { ...baseConfig.defaults.classification, tieBreakers: ['POINTS', 'POINTS'] } } });
+    expect(result.issues.map((item) => item.code)).toContain('DUPLICATE_TIEBREAKER');
   });
 
   it('keeps two competitions in the same game isolated by tournament identity', () => {
@@ -98,5 +134,41 @@ describe('competitive foundations', () => {
     expect(config.defaults.match.competitorsPerMatch).toBe(10);
     expect(config.defaults.match.scoringUnit).toBe('SESSION');
     expect(validateCompetitiveConfig(config).issues).toEqual([]);
+  });
+
+  it('keeps 16 Battle Royale competitors in one lobby across two independent scored matches', () => {
+    const config: any = {
+      schemaVersion: 1,
+      participant: { kind: 'INDIVIDUAL', capacityUnit: 'COMPETITOR', maxEntries: 100 },
+      team: null,
+      format: { kind: 'BATTLE_ROYALE' },
+      defaults: {
+        match: { competitorsPerMatch: 100, seriesFormat: 'POINTS_WINDOW', winsRequired: 1, scoringUnit: 'SESSION', roundsScorable: null, durationMinutes: null },
+        scoring: { mode: 'BATTLE_ROYALE_POINTS', points: null, allowDraw: false, targetScore: null, pointsByPlacement: { '1': 60, '2': 30 }, pointsPerElimination: 2 },
+        classification: { tieBreakers: ['POINTS'], qualifiers: null, qualifiedPerGroup: null },
+        termination: null,
+      },
+      phases: [{ id: 'lobby', kind: 'LOBBY', order: 1, lobbySize: 100, scoredMatches: 2, termination: null }],
+    };
+    const validation = validateCompetitiveConfig(config);
+    expect(validation.issues).toEqual([]);
+    const selected = Array.from({ length: 16 }, (_, index) => ({
+      competitorKey: `INDIVIDUAL:${index + 1}`,
+      participantType: 'INDIVIDUAL' as const,
+      participantId: String(index + 1),
+      teamId: null,
+      displayName: `Jugador ${index + 1}`,
+      external: null,
+    }));
+    const generated = generateInitialStructure(selected, validation.config!);
+    expect(generated.draft.nodes).toHaveLength(2);
+    expect(new Set(generated.draft.nodes.map((node) => node.id)).size).toBe(2);
+    expect(generated.draft.nodes.every((node) => node.slots.length === 16)).toBe(true);
+    expect(generated.draft.nodes[0].slots.map((slot) => slot.source.competitorKey)).toEqual(generated.draft.nodes[1].slots.map((slot) => slot.source.competitorKey));
+    const compiled = compileDraftToMatches({ draft: generated.draft, config: validation.config!, selected, gameSlug: 'fortnite' });
+    expect(compiled).toHaveLength(2);
+    expect(compiled[0].sourceNodeId).not.toBe(compiled[1].sourceNodeId);
+    expect(compiled.every((match) => match.competitors)).toBe(true);
+    expect(compiled.every((match) => match.effectiveConfiguration?.termination)).toBe(true);
   });
 });

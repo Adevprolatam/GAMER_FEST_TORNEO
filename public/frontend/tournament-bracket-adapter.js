@@ -11,3 +11,51 @@ function makeSingleElimination(size, mode = 'TEAM') {
 }
 function makeDoubleElimination(mode = 'TEAM') { const base = makeSingleElimination(4, mode); base.stages[0] = { ...base.stages[0], type: 'double_elimination', name: 'Doble eliminación', settings: { size: 4, seedOrdering: ['natural', 'natural', 'natural'], grandFinal: 'simple' } }; return { ...base, label: `Doble eliminación · ${mode === 'TEAM' ? 'equipos' : 'individual'}` }; }
 export function createBracketScenario(scenario) { if (scenario === 'double-team') return makeDoubleElimination('TEAM'); if (scenario === 'double-individual') return makeDoubleElimination('INDIVIDUAL'); if (scenario === 'odd-team') return makeSingleElimination(5, 'TEAM'); if (scenario === 'team-6') return makeSingleElimination(6, 'TEAM'); if (scenario === 'individual-8') return makeSingleElimination(8, 'INDIVIDUAL'); return makeSingleElimination(Number(scenario.replace('team-', '')) || 8, 'TEAM'); }
+
+const publicParticipant = (id, name) => ({ id, tournament_id: 1, name: name || 'Participante pendiente' });
+const publicResult = (id, score, outcome, position) => ({ id, ...(score == null ? {} : { score }), ...(outcome ? { result: outcome } : {}), ...(position ? { position } : {}) });
+
+const publicOpponent = (competitor, participantIds, placeholderIds, outcome, score) => {
+  if (!competitor) return null;
+  const participantId = competitor.competitorKey ? participantIds.get(competitor.competitorKey) : null;
+  if (participantId) return publicResult(participantId, score, outcome);
+  const placeholderId = placeholderIds.get(competitor.displayName || 'Participante pendiente');
+  return placeholderId ? publicResult(placeholderId, score, outcome) : null;
+};
+
+export function createPublicBracketData(matches, participantCount, format = 'SINGLE_ELIMINATION') {
+  const rows = Array.isArray(matches) ? matches : [];
+  const bracketSize = participantCount > 1 ? 2 ** Math.ceil(Math.log2(participantCount)) : Math.max(2, 2 ** Math.ceil(Math.log2(Math.max(2, rows.length))));
+  const participantRows = rows.flatMap((match) => match.competitors || []).filter((competitor) => competitor?.competitorKey && competitor?.displayName);
+  const unique = new Map(participantRows.map((competitor) => [competitor.competitorKey, competitor.displayName]));
+  const byeRows = rows.flatMap((match) => match.competitors || []).filter((competitor) => competitor?.source?.type === 'BYE' && competitor?.competitorKey);
+  byeRows.forEach((competitor) => unique.set(competitor.competitorKey, competitor.displayName));
+  const participants = [...unique.entries()].map(([key, name], index) => ({ key, id: index + 1, name }));
+  const participantIds = new Map(participants.map((item) => [item.key, item.id]));
+  const placeholderNames = [...new Set(rows.flatMap((match) => match.competitors || []).filter((competitor) => !competitor?.competitorKey).map((competitor) => competitor?.displayName || 'Participante pendiente'))];
+  const placeholderIds = new Map(placeholderNames.map((name, index) => [name, participants.length + index + 1]));
+  const realRoundOne = new Map(rows.filter((match) => Number(match.roundIndex || 0) === 0).map((match) => [Number(match.number), match]));
+  const syntheticByes = new Map(byeRows.map((competitor) => [Number(String(competitor.source.nodeId || '').match(/-m(\d+)$/)?.[1] || 0), competitor]));
+  const roundOne = Array.from({ length: bracketSize / 2 }, (_, index) => realRoundOne.get(index + 1) || (syntheticByes.has(index + 1) ? { id: `bye-${index + 1}`, number: index + 1, roundIndex: 0, status: 'FINISHED', winner: syntheticByes.get(index + 1).displayName, competitors: [syntheticByes.get(index + 1)] } : null)).filter(Boolean);
+  const allMatches = [...roundOne, ...rows.filter((match) => Number(match.roundIndex || 0) > 0)];
+  const matchRows = allMatches.map((match, index) => {
+    const competitors = [...(match.competitors || [])].sort((a, b) => Number(a.slot || 0) - Number(b.slot || 0));
+    const winnerKey = match.result?.winnerCompetitorKeys?.[0] || competitors.find((competitor) => competitor.displayName === match.winner)?.competitorKey;
+    const outcomeFor = (competitor) => winnerKey && competitor?.competitorKey ? (winnerKey === competitor.competitorKey ? 'win' : 'loss') : undefined;
+    const scoreFor = (competitor) => competitor?.score ?? match.result?.scores?.[competitor?.competitorKey] ?? null;
+    const opponent1 = publicOpponent(competitors[0], participantIds, placeholderIds, outcomeFor(competitors[0]), scoreFor(competitors[0]));
+    const opponent2 = publicOpponent(competitors[1], participantIds, placeholderIds, outcomeFor(competitors[1]), scoreFor(competitors[1]));
+    const syntheticBye = String(match.id || '').startsWith('bye-');
+    const id = index + 1;
+    return { id, stage_id: 1, group_id: 1, round_id: Number(match.roundIndex || 0) + 1, number: Number(match.number || index + 1), child_count: 0, status: syntheticBye || match.status === 'FINISHED' ? 4 : 1, opponent1, opponent2, _source: match };
+  });
+  return {
+    stages: [{ id: 1, tournament_id: 1, name: format === 'DOUBLE_ELIMINATION' ? 'Doble eliminación' : 'Eliminación directa', type: format === 'DOUBLE_ELIMINATION' ? 'double_elimination' : 'single_elimination', number: 1, settings: { size: bracketSize, seedOrdering: ['natural'] } }],
+    matches: matchRows.map(({ _source, ...match }) => match),
+    matchGames: matchRows.map((match) => ({ id: match.id * 10, stage_id: 1, parent_id: match.id, number: 1, status: match.status, opponent1: match.opponent1, opponent2: match.opponent2 })),
+    participants: [...participants.map((item) => publicParticipant(item.id, item.name)), ...placeholderNames.map((name, index) => publicParticipant(participants.length + index + 1, name))],
+    size: participantCount,
+    mode: 'INDIVIDUAL',
+    label: `${participantCount} jugadores`,
+  };
+}

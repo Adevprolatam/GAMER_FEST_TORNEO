@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { JudgeDashboardService } from '../services/judge-dashboard.service.js';
-import { judgeCompetitionIdSchema, judgeGameIdSchema, judgeListQuerySchema } from '../validators/judge-dashboard.validator.js';
+import { judgeCompetitionIdSchema, judgeDashboardQuerySchema, judgeGameIdSchema, judgeListQuerySchema } from '../validators/judge-dashboard.validator.js';
 import { judgeGameConfigurationSchema, judgeGameMediaSchema, judgeGameUpdateSchema, judgeParticipantBulkStateSchema, judgeParticipantIdSchema, judgeParticipantStateSchema } from '../validators/judge-game.validator.js';
 import { judgeCompetitionCreateSchema, judgeCompetitionResultSchema, judgeCompetitionStatusSchema, judgeCompetitionUpdateSchema, judgeGenerateSchema, judgeMatchIdSchema, judgeMatchScheduleSchema } from '../validators/judge-competition.validator.js';
 import { judgeCompetitionParticipantsQuerySchema, judgeCompetitionParticipantsSchema, judgeOrganizationPublishSchema, judgeOrganizationReconcileSchema, judgeOrganizationSaveSchema, judgeOrganizationValidateSchema } from '../validators/judge-organization.validator.js';
@@ -8,7 +8,7 @@ import { listCompetitiveCapabilities } from '../services/competitive/capabilitie
 
 const service = new JudgeDashboardService();
 const userId = (req: Request) => req.auth!.userId;
-export const judgeDashboard = async (req: Request, res: Response, next: NextFunction) => { try { res.json({ success: true, data: await service.dashboard(userId(req)) }); } catch (error) { next(error); } };
+export const judgeDashboard = async (req: Request, res: Response, next: NextFunction) => { try { const { gameId } = judgeDashboardQuerySchema.parse(req.query); res.json({ success: true, data: await service.dashboard(userId(req), gameId) }); } catch (error) { next(error); } };
 export const judgeCompetitiveCapabilities = async (_req: Request, res: Response, next: NextFunction) => { try { res.json({ success: true, data: listCompetitiveCapabilities() }); } catch (error) { next(error); } };
 export const judgeGames = async (req: Request, res: Response, next: NextFunction) => { try { res.json({ success: true, data: await service.games(userId(req)) }); } catch (error) { next(error); } };
 export const refreshJudgeGameCapacity = async (req: Request, res: Response, next: NextFunction) => { try { const { gameId } = judgeGameIdSchema.parse(req.params); res.json({ success: true, message: 'Cupo externo actualizado desde MariaDB.', data: await service.refreshGameCapacity(userId(req), gameId) }); } catch (error) { next(error); } };

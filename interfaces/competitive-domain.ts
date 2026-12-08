@@ -22,6 +22,7 @@ export type ScoringMode =
   | 'WIN_DRAW_LOSS'
   | 'POSITION_POINTS'
   | 'CUMULATIVE_POINTS';
+export type TimeLimitOutcome = 'HIGHER_SCORE' | 'ADDITIONAL_UNIT' | 'ARBITRAL_DECISION';
 
 export interface ParticipantConfig {
   kind: CompetitiveParticipantType;
@@ -34,6 +35,17 @@ export interface TeamConfig {
   playersPerTeam: number;
   maxSubstitutes: number;
   minimumPlayersToStart: number;
+  allowSubstitutions?: boolean;
+  substitutionMoments?: Array<'BEFORE_MATCH' | 'BETWEEN_UNITS'>;
+}
+
+export interface TerminationConfig {
+  timeLimitMinutes?: number | null;
+  timeLimitOutcome?: TimeLimitOutcome;
+  allowForfeit?: boolean;
+  allowDisqualification?: boolean;
+  allowArbitralDecision?: boolean;
+  maxAdditionalUnits?: number | null;
 }
 
 export interface MatchConfig {
@@ -68,6 +80,8 @@ export interface RoundOverride {
   match?: Partial<MatchConfig>;
   scoring?: Partial<ScoringConfig>;
   classification?: Partial<ClassificationConfig>;
+  /** undefined inherits the parent layer; null explicitly resets special termination rules. */
+  termination?: Partial<TerminationConfig> | null;
   durationMinutes?: number | null;
 }
 
@@ -78,13 +92,15 @@ export interface PhaseConfig {
   match?: Partial<MatchConfig>;
   scoring?: Partial<ScoringConfig>;
   classification?: Partial<ClassificationConfig>;
+  /** undefined inherits defaults; null explicitly resets special termination rules. */
+  termination?: Partial<TerminationConfig> | null;
   rounds?: RoundOverride[];
   groupCount?: number | null;
   qualifiedPerGroup?: number | null;
   nextPhaseId?: string | null;
   source?: { type: 'PARTICIPANTS' | 'PHASE_POSITION' | 'GROUP_POSITION' | 'BEST_GROUP_POSITION'; phaseId?: string | null; groupIds?: string[]; rank?: number | null; count?: number | null } | null;
   groupCapacity?: number | null;
-  distribution?: 'BALANCED' | 'MANUAL' | 'REPRODUCIBLE_DRAW';
+  distribution?: 'BALANCED' | 'MANUAL' | 'RANDOM' | 'REPRODUCIBLE_DRAW';
   seed?: string | null;
   lobbySize?: number | null;
   scoredMatches?: number | null;
@@ -101,6 +117,8 @@ export interface CompetitiveConfig {
     match: MatchConfig;
     scoring: ScoringConfig;
     classification: ClassificationConfig;
+    /** undefined uses engine defaults; null explicitly means no special condition. */
+    termination?: TerminationConfig | null;
   };
   phases: PhaseConfig[];
 }
@@ -111,6 +129,7 @@ export interface EffectivePhaseConfig {
   match: MatchConfig;
   scoring: ScoringConfig;
   classification: ClassificationConfig;
+  termination: TerminationConfig;
   durationMinutes?: number | null;
 }
 

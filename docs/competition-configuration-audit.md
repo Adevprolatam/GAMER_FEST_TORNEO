@@ -19,7 +19,7 @@ La configuración ejecutable queda en `Tournament.competitiveConfiguration`. Los
 
 - `INHERIT_EXTERNAL`: usa el valor actual verificado del catálogo; si falta, permanece `null`.
 - Cuando el valor existe pero la unidad grupal no está confirmada, se muestra como referencia y no se usa para limitar equipos automáticamente.
-- `CUSTOM_LIMIT`: requiere un entero positivo y no puede superar el cupo externo cuando este existe.
+- `CUSTOM_LIMIT`: requiere un entero positivo y puede conservar un límite superior al cupo externo cuando ya existen participantes; el cupo externo queda como referencia y advertencia operativa.
 - `null`, ausencia y `0` se mantienen diferenciados.
 - `POST /judge/games/:gameId/refresh-capacity` actualiza el snapshot interno leyendo MariaDB. No escribe en MariaDB.
 - Una disminución externa no elimina participantes, no regenera estructuras y no altera partidas o resultados oficiales.

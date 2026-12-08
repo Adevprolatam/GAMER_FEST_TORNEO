@@ -2,6 +2,7 @@ import type { DraftSlotSource } from './competitive-engine.js';
 
 export type ResultStatus = 'PROVISIONAL' | 'CONFIRMED' | 'CORRECTED';
 export type ResultWinner = 'A' | 'B' | 'DRAW' | null;
+export type MatchFinishReason = 'NORMAL' | 'TARGET_REACHED' | 'TIME_LIMIT' | 'ADDITIONAL_UNIT' | 'FORFEIT' | 'DISQUALIFICATION' | 'ARBITRAL_DECISION' | 'DRAW';
 
 export interface ResultUnit {
   sequence: number;
@@ -10,6 +11,7 @@ export interface ResultUnit {
   scoreB: number;
   winner: ResultWinner;
   status: 'RECORDED' | 'VOID';
+  reason?: string | null;
   recordedAt?: Date | string | null;
 }
 
@@ -18,6 +20,8 @@ export interface ResultEntry {
   score: number | null;
   placement?: number | null;
   eliminations?: number | null;
+  positionPoints?: number | null;
+  eliminationPoints?: number | null;
   points?: number | null;
   metrics?: Record<string, number>;
   roundScores?: unknown[];
@@ -38,6 +42,8 @@ export interface OfficialResult {
   confirmedBy?: string | null;
   confirmedAt?: Date | string | null;
   correctionReason?: string | null;
+  finishReason?: MatchFinishReason | null;
+  resolutionReason?: string | null;
   progressionState: 'PENDING' | 'APPLIED';
 }
 
@@ -50,6 +56,8 @@ export interface ResultEvaluation {
   units: ResultUnit[];
   entries: ResultEntry[];
   points: Record<string, number>;
+  finishReason?: MatchFinishReason | null;
+  resolutionReason?: string | null;
   reason?: string;
   effectiveConfiguration: Record<string, unknown>;
 }

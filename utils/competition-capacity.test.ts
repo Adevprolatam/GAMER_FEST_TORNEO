@@ -14,8 +14,8 @@ describe('competition capacity policy', () => {
     expect(resolveCompetitionCapacity({ externalLimit: null }).effectiveLimit).toBeNull();
   });
 
-  it('rejects a custom limit above the verified external cupo', () => {
-    expect(() => resolveCompetitionCapacity({ policy: 'CUSTOM_LIMIT', externalLimit: 40, externalUnit: 'PLAYER', customLimit: 41 })).toThrow('CUSTOM_CAPACITY_EXCEEDS_EXTERNAL');
+  it('allows an explicit custom limit above the external cupo', () => {
+    expect(resolveCompetitionCapacity({ policy: 'CUSTOM_LIMIT', externalLimit: 40, externalUnit: 'PLAYER', customLimit: 41 }).effectiveLimit).toBe(41);
     expect(resolveCompetitionCapacity({ policy: 'CUSTOM_LIMIT', externalLimit: 40, externalUnit: 'PLAYER', customLimit: 16 }).effectiveLimit).toBe(16);
   });
 });

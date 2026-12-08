@@ -1,1 +1,13 @@
-import type {ScoringEngineStrategy,ScoreInput,ScoreResult} from './scoring-engine.interface.js'; export class TargetScoreEngine implements ScoringEngineStrategy { evaluate({a,b,targetScore}:ScoreInput):ScoreResult { const target=targetScore??40; return {finished:a>=target||b>=target,winner:a>=target?'A':b>=target?'B':null,reason:a===38||b===38?'La regla de 38 requiere una caída válida':undefined}; } }
+import type { ScoringEngineStrategy, ScoreInput, ScoreResult } from './scoring-engine.interface.js';
+
+export class TargetScoreEngine implements ScoringEngineStrategy {
+  evaluate({ a, b, targetScore }: ScoreInput): ScoreResult {
+    const target = Number(targetScore);
+    const aReached = Number.isFinite(target) && a >= target;
+    const bReached = Number.isFinite(target) && b >= target;
+    return {
+      finished: aReached || bReached,
+      winner: aReached && !bReached ? 'A' : bReached && !aReached ? 'B' : null,
+    };
+  }
+}

@@ -30,7 +30,6 @@ export function resolveCompetitionCapacity(input: {
 
   if (policy === 'CUSTOM_LIMIT') {
     if (customLimit === null || customLimit < 1) throw new Error('CUSTOM_CAPACITY_REQUIRED');
-    if (externalLimit !== null && externalUnit !== 'UNKNOWN' && customLimit > externalLimit) throw new Error('CUSTOM_CAPACITY_EXCEEDS_EXTERNAL');
   }
 
   const usableExternalLimit = externalLimit !== null && externalUnit !== 'UNKNOWN' ? externalLimit : null;

@@ -1,0 +1,3 @@
+body.public-provisional-standings .public-results-table{position:relative;padding-top:46px}
+body.public-provisional-standings .public-results-table:before{content:'Clasificación provisional · puntajes al completar las 2 rondas';position:absolute;top:14px;left:14px;color:var(--public-muted);font-size:11px}
+body.public-provisional-standings .public-results-table .standings-head span:nth-child(n+3),body.public-provisional-standings .public-results-table .standing-row>*:nth-child(n+3){display:none}

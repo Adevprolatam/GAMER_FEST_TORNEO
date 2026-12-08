@@ -111,7 +111,7 @@ export interface MatchCompilationDraft {
   number: number;
   phase: string;
   round: string;
-  format: 'BO1' | 'BO3' | 'BO5';
+  format: 'BO1' | 'BO3' | 'BO5' | 'POINTS_WINDOW';
   series: {
     format: string;
     winsRequired: number;
@@ -145,6 +145,7 @@ export interface MatchCompilationDraft {
     match: Record<string, unknown>;
     scoring: Record<string, unknown>;
     classification: Record<string, unknown>;
+    termination: Record<string, unknown>;
     durationMinutes?: number | null;
   };
 }

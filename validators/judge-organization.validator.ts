@@ -6,7 +6,7 @@ const slotSource = z.object({ type: z.enum(['PARTICIPANT', 'MATCH_WINNER', 'MATC
 const slot = z.object({ index: z.number().int().min(0), source: slotSource });
 const node = z.object({
   id: z.string().trim().min(1).max(120),
-  type: z.enum(['PARTICIPANT', 'MATCH', 'GROUP', 'PHASE']),
+  type: z.enum(['PARTICIPANT', 'MATCH', 'GROUP', 'PHASE', 'BYE']),
   x: point,
   y: point,
   matchId: z.string().regex(/^[a-f\d]{24}$/i).nullable().optional(),

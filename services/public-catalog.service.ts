@@ -4,7 +4,6 @@ import { TournamentModel } from '../models/tournament.model.js';
 import { TournamentStatus } from '../enums/tournament.enum.js';
 import { JudgeAssignmentModel } from '../models/judge-assignment.model.js';
 import { TournamentParticipantModel } from '../models/tournament-participant.model.js';
-import { mariaDbApi } from '../config/mariadb-api.config.js';
 import { AppError } from '../errors/app.error.js';
 import { publicCompetitions, publicGameStatus } from './competitive/public-status.service.js';
 import type { ParticipantRepository } from '../repositories/participant.repository.js';
@@ -21,6 +20,7 @@ const publicTournament = (tournament: any) => ({
   tournamentFormat: tournament.tournamentFormat ?? null,
   scoringEngine: tournament.scoringEngine ?? null,
   scoringSystem: tournament.scoringSystem,
+  scoredMatches: Number(tournament.competitiveConfiguration?.phases?.find((phase: any) => phase.kind === 'LOBBY')?.scoredMatches ?? tournament.competitiveConfig?.scoringConfig?.sessionCount ?? 1),
   maxParticipants: tournament.maxParticipants ?? null,
   registrationStartsAt: tournament.registrationStartsAt ?? null,
   registrationEndsAt: tournament.registrationEndsAt ?? null,
@@ -126,13 +126,20 @@ export class PublicCatalogService {
     if (!game) return null;
     if (!game.supportedModalities.includes('TEAM')) throw new AppError(400, 'Este juego no está habilitado en modalidad grupal.');
     let allowedTeamIds: Set<string> | null = null;
+    let allowedTeamNames: Set<string> | null = null;
     if (competitionId) {
       const tournament: any = await TournamentModel.findOne({ _id: competitionId, gameId: game._id, modality: 'TEAM' }).lean();
       if (!tournament) throw new AppError(404, 'Competici\u00f3n no encontrada para este videojuego.');
-      allowedTeamIds = new Set((await TournamentParticipantModel.find({ tournamentId: tournament._id }).select('participantId teamId').lean()).flatMap((row: any) => [row.participantId, row.teamId].filter(Boolean).map(String)));
+      const assignedTeams = await TournamentParticipantModel.find({ tournamentId: tournament._id }).select('participantId teamId external.externalTeamId snapshot.displayName').lean();
+      allowedTeamIds = new Set(assignedTeams.flatMap((row: any) => [row.participantId, row.teamId, row.external?.externalTeamId].filter(Boolean).map(String)));
+      allowedTeamNames = new Set(assignedTeams.map((row: any) => String(row.snapshot?.displayName || '').trim().toLocaleLowerCase()).filter(Boolean));
     }
     const sourceRows = this.participants ? await this.participants.publicTeamsByGame(String(game.externalId)) : [];
-    const rows = allowedTeamIds ? sourceRows.filter((row: any) => allowedTeamIds!.has(String(row.team_id ?? row.teamId ?? row.id ?? row.participantId ?? ''))) : sourceRows;
+    const rows = allowedTeamIds ? sourceRows.filter((row: any) => {
+      const sourceId = String(row.team_id ?? row.teamId ?? row.id ?? row.participantId ?? '');
+      const sourceName = String(row.team_name ?? row.name ?? '').trim().toLocaleLowerCase();
+      return allowedTeamIds!.has(sourceId) || Boolean(allowedTeamNames?.has(sourceName));
+    }) : sourceRows;
     const value = rows.map((row: any) => {
       let members: string[] = [];
       if (typeof row.miembros === 'string' && row.miembros.trim().startsWith('[')) {
@@ -156,9 +163,10 @@ export class PublicCatalogService {
     if (competitionId) {
       const tournament: any = await TournamentModel.findOne({ _id: competitionId, gameId: game._id }).lean();
       if (!tournament) throw new AppError(404, 'Competici\u00f3n no encontrada para este videojuego.');
-      const assigned = new Set((await TournamentParticipantModel.find({ tournamentId: tournament._id }).select('participantId').lean()).map((row: any) => String(row.participantId)));
-      const source = (await mariaDbApi.gameParticipants(String(game.externalId), { page: 1, limit: 512, search })).rows;
-      const filtered = source.filter((row: any) => assigned.has(String(row.participantId ?? row.participant_id ?? row.userId ?? row.user_id ?? row.id)));
+      const assignedRows: any[] = await TournamentParticipantModel.find({ tournamentId: tournament._id, selectionStatus: { $ne: 'REMOVED' } }).select('participantId snapshot.displayName').lean();
+      const normalized = assignedRows.map((row) => ({ participantId: String(row.participantId), name: row.snapshot?.displayName || String(row.participantId), avatar: null }));
+      const term = String(search || '').trim().toLocaleLowerCase();
+      const filtered = term ? normalized.filter((row) => row.name.toLocaleLowerCase().includes(term)) : normalized;
       const start = (page - 1) * limit;
       const rows = filtered.slice(start, start + limit);
       return { data: rows.map((row: any) => ({ name: row.name, avatar: row.avatar ?? null, status: 'habilitado', eligible: true })), pagination: { page, limit, total: filtered.length, totalPages: Math.ceil(filtered.length / limit) } };

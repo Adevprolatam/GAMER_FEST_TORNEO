@@ -6,7 +6,7 @@ const context = (count = 4) => ({ match: { phaseId: 'battle', series: { format: 
 describe('multi-competitor result engine', () => {
   it('calculates frozen position and elimination points in the backend', () => {
     const result = evaluateResult(context(), { status: 'CONFIRMED', entries: [{ competitorKey: 'TEAM:1', placement: 1, eliminations: 10, metrics: { damage: 1200 } }, { competitorKey: 'TEAM:2', placement: 2, eliminations: 7 }, { competitorKey: 'TEAM:3', placement: 3, eliminations: 5 }, { competitorKey: 'TEAM:4', placement: 4, eliminations: 1 }] });
-    expect(result.finished).toBe(true); expect(result.entries[0].points).toBe(30); expect(result.winnerCompetitorKeys).toEqual(['TEAM:1']);
+    expect(result.finished).toBe(true); expect(result.entries[0].positionPoints).toBe(10); expect(result.entries[0].eliminationPoints).toBe(20); expect(result.entries[0].points).toBe(30); expect(result.winnerCompetitorKeys).toEqual(['TEAM:1']);
   });
   it('allows provisional incomplete results but rejects invalid placements and metrics', () => {
     expect(evaluateResult(context(), { status: 'PROVISIONAL', entries: [{ competitorKey: 'TEAM:1', placement: 1, eliminations: 0 }] }).finished).toBe(false);

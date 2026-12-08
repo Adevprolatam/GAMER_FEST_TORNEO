@@ -195,7 +195,19 @@ export class CompetitivePublicationService {
     const existingOfficial: any[] = oldVersion == null ? [] : await (session ? MatchModel.find({ tournamentId: context.tournament._id, organizationVersion: oldVersion }).session(session).lean() : MatchModel.find({ tournamentId: context.tournament._id, organizationVersion: oldVersion }).lean());
     const byNode = new Map(existingOfficial.filter((item) => item.sourceNodeId).map((item) => [String(item.sourceNodeId), item]));
     const idByNode = new Map<string, any>();
-    await (session ? TournamentModel.updateOne({ _id: context.tournament._id, publicationState: { $in: ['DRAFT', 'PUBLISHED', 'PUBLISH_FAILED', 'PUBLISHING'] }, officialOrganizationVersion: oldVersion }, { $set: { publicationState: 'PUBLISHING' } }, { session }) : TournamentModel.updateOne({ _id: context.tournament._id, publicationState: { $in: ['DRAFT', 'PUBLISHED', 'PUBLISH_FAILED', 'PUBLISHING'] }, officialOrganizationVersion: oldVersion }, { $set: { publicationState: 'PUBLISHING' } }));
+    const versionFilter = oldVersion === null
+      ? { $or: [{ officialOrganizationVersion: null }, { officialOrganizationVersion: { $exists: false } }] }
+      : { officialOrganizationVersion: oldVersion };
+    const publishingFilter = { _id: context.tournament._id, publicationState: { $in: ['DRAFT', 'PUBLISHED', 'PUBLISH_FAILED', null] }, ...versionFilter };
+    const transitioned: any = await update(TournamentModel, publishingFilter, { $set: { publicationState: 'PUBLISHING' } }, { new: true });
+    if (!transitioned) {
+      const currentTournament: any = await query(TournamentModel, { _id: context.tournament._id });
+      const currentOrganization: any = await query(JudgeOrganizationModel, { _id: organization._id, version: organization.version });
+      if (currentTournament?.publicationState === 'PUBLISHED' && Number(currentTournament.officialOrganizationVersion) === Number(organization.version) && currentOrganization?.publicationState === 'PUBLISHED') {
+        return { tournament: currentTournament, organization: currentOrganization, matchIds: [], publicationRunId: currentOrganization.publicationRunId || runId };
+      }
+      throw new AppError(409, 'PUBLICATION_VERSION_CONFLICT');
+    }
     for (const item of compiled) {
       const previous = byNode.get(item.sourceNodeId);
       if (previous && structuralSignature(previous) === compiledSignature(item)) {
@@ -220,8 +232,9 @@ export class CompetitivePublicationService {
     }
     const activeIds = [...idByNode.values()];
     if (oldVersion !== null) await (session ? MatchModel.updateMany({ tournamentId: context.tournament._id, organizationVersion: oldVersion, _id: { $nin: activeIds }, publicationState: 'OFFICIAL' }, { $set: { publicationState: 'SUPERSEDED', public: false } }, { session }) : MatchModel.updateMany({ tournamentId: context.tournament._id, organizationVersion: oldVersion, _id: { $nin: activeIds }, publicationState: 'OFFICIAL' }, { $set: { publicationState: 'SUPERSEDED', public: false } }));
-    const officialFilter: any = { _id: context.tournament._id, publicationState: 'PUBLISHING', officialOrganizationVersion: oldVersion };
-    const tournamentUpdated = session ? await TournamentModel.findOneAndUpdate(officialFilter, { $set: { officialOrganizationVersion: organization.version, publicationState: 'PUBLISHED' } }, { new: true, session }).lean() : await TournamentModel.findOneAndUpdate(officialFilter, { $set: { officialOrganizationVersion: organization.version, publicationState: 'PUBLISHED' } }, { new: true }).lean();
+    const officialFilter: any = { _id: context.tournament._id, publicationState: 'PUBLISHING', ...versionFilter };
+    const nextStatus = context.tournament.status === 'DRAFT' ? 'OPEN' : context.tournament.status;
+    const tournamentUpdated = session ? await TournamentModel.findOneAndUpdate(officialFilter, { $set: { officialOrganizationVersion: organization.version, publicationState: 'PUBLISHED', status: nextStatus } }, { new: true, session }).lean() : await TournamentModel.findOneAndUpdate(officialFilter, { $set: { officialOrganizationVersion: organization.version, publicationState: 'PUBLISHED', status: nextStatus } }, { new: true }).lean();
     if (!tournamentUpdated) throw new AppError(409, 'PUBLICATION_VERSION_CONFLICT');
     const organizationUpdated = session ? await JudgeOrganizationModel.findOneAndUpdate({ _id: organization._id, version: organization.version }, { $set: { status: 'PUBLISHED', publicationState: 'PUBLISHED', publishedVersion: organization.version, publicationRunId: runId, publishedAt: new Date() } }, { new: true, session }).lean() : await JudgeOrganizationModel.findOneAndUpdate({ _id: organization._id, version: organization.version }, { $set: { status: 'PUBLISHED', publicationState: 'PUBLISHED', publishedVersion: organization.version, publicationRunId: runId, publishedAt: new Date() } }, { new: true }).lean();
     if (!organizationUpdated) throw new AppError(409, 'ORGANIZATION_VERSION_CONFLICT');
@@ -248,6 +261,7 @@ export class CompetitivePublicationService {
     await this.assertStructuralProtection(context.tournament._id, compiled, context.tournament.officialOrganizationVersion);
     const runId = `${context.tournament._id}:organization:${organization.version}`;
     const session = await mongoose.startSession();
+    let recoverableProtocol = false;
     try {
       try {
         let result: any;
@@ -255,10 +269,25 @@ export class CompetitivePublicationService {
         return { ...result, validation };
       } catch (error) {
         if (!isTransactionUnsupported(error)) throw error;
+        recoverableProtocol = true;
         const result = await this.writePublication(context, organization, compiled, runId);
         return { ...result, validation, transactionMode: 'RECOVERABLE_PROTOCOL' };
       }
     } catch (error) {
+      if (recoverableProtocol) {
+        const existingIds = existing.map((item: any) => item._id);
+        await MatchModel.deleteMany({ tournamentId: context.tournament._id, publicationRunId: runId, _id: { $nin: existingIds } }).catch(() => undefined);
+        for (const previous of existing) {
+          await MatchModel.updateOne(
+            { _id: previous._id, publicationRunId: runId },
+            { $set: { organizationVersion: previous.organizationVersion ?? null, publicationRunId: previous.publicationRunId ?? null, publicationState: previous.publicationState || 'OFFICIAL', public: previous.public !== false } },
+          ).catch(() => undefined);
+        }
+        await JudgeOrganizationModel.updateOne(
+          { _id: organization._id, version: organization.version },
+          { $set: { status: 'DRAFT', publicationState: 'PUBLISH_FAILED' } },
+        ).catch(() => undefined);
+      }
       await TournamentModel.updateOne({ _id: context.tournament._id, publicationState: 'PUBLISHING' }, { $set: { publicationState: 'PUBLISH_FAILED' } }).catch(() => undefined);
       throw error;
     } finally { await session.endSession(); }
@@ -266,7 +295,7 @@ export class CompetitivePublicationService {
 
   async publicationStatus(tournamentId: string) {
     const tournament: any = await TournamentModel.findById(tournamentId).select('officialOrganizationVersion publicationState').lean();
-    const organization: any = await JudgeOrganizationModel.findOne({ tournamentId }).select('version publicationState publicationRunId publishedVersion publishedAt').lean();
+    const organization: any = await JudgeOrganizationModel.findOne({ tournamentId }).select('version status publicationState publicationRunId publishedVersion publishedAt').lean();
     const pending = await MatchModel.countDocuments({ tournamentId, publicationState: 'PENDING' });
     const official = await MatchModel.countDocuments({ tournamentId, publicationState: 'OFFICIAL', public: true });
     return { tournament, organization, pendingMatches: pending, officialMatches: official };

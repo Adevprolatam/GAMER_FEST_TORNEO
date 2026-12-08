@@ -12,6 +12,17 @@ const teamSchema = z.strictObject({
   playersPerTeam: z.number().int().positive(),
   maxSubstitutes: z.number().int().min(0),
   minimumPlayersToStart: z.number().int().positive(),
+  allowSubstitutions: z.boolean().optional(),
+  substitutionMoments: z.array(z.enum(['BEFORE_MATCH', 'BETWEEN_UNITS'])).max(2).optional(),
+});
+
+const terminationSchema = z.strictObject({
+  timeLimitMinutes: z.number().positive().nullable().optional(),
+  timeLimitOutcome: z.enum(['HIGHER_SCORE', 'ADDITIONAL_UNIT', 'ARBITRAL_DECISION']).nullable().optional(),
+  allowForfeit: z.boolean().nullable().optional(),
+  allowDisqualification: z.boolean().nullable().optional(),
+  allowArbitralDecision: z.boolean().nullable().optional(),
+  maxAdditionalUnits: z.number().int().nonnegative().nullable().optional(),
 });
 
 const matchSchema = z.strictObject({
@@ -46,6 +57,7 @@ const partialRoundSchema = z.strictObject({
   match: matchSchema.partial().optional(),
   scoring: scoringSchema.partial().optional(),
   classification: classificationSchema.partial().optional(),
+  termination: terminationSchema.partial().nullable().optional(),
   durationMinutes: z.number().positive().nullable().optional(),
 });
 
@@ -56,13 +68,14 @@ const phaseSchema = z.strictObject({
   match: matchSchema.partial().optional(),
   scoring: scoringSchema.partial().optional(),
   classification: classificationSchema.partial().optional(),
+  termination: terminationSchema.partial().nullable().optional(),
   rounds: z.array(partialRoundSchema).max(256).optional(),
   groupCount: z.number().int().positive().nullable().optional(),
   qualifiedPerGroup: z.number().int().positive().nullable().optional(),
   nextPhaseId: z.string().trim().min(1).max(80).nullable().optional(),
   source: z.strictObject({ type: z.enum(['PARTICIPANTS', 'PHASE_POSITION', 'GROUP_POSITION', 'BEST_GROUP_POSITION']), phaseId: z.string().trim().min(1).nullable().optional(), groupIds: z.array(z.string().trim().min(1)).max(64).optional(), rank: z.number().int().positive().nullable().optional(), count: z.number().int().positive().nullable().optional() }).nullable().optional(),
   groupCapacity: z.number().int().positive().nullable().optional(),
-  distribution: z.enum(['BALANCED', 'MANUAL', 'REPRODUCIBLE_DRAW']).optional(),
+  distribution: z.enum(['BALANCED', 'MANUAL', 'RANDOM', 'REPRODUCIBLE_DRAW']).optional(),
   seed: z.string().trim().max(120).nullable().optional(),
   lobbySize: z.number().int().positive().nullable().optional(),
   scoredMatches: z.number().int().positive().nullable().optional(),
@@ -75,7 +88,7 @@ export const competitiveConfigSchema = z.strictObject({
   participant: participantSchema,
   team: teamSchema.nullable().optional(),
   format: z.strictObject({ kind: z.enum(['SINGLE_ELIMINATION', 'DOUBLE_ELIMINATION', 'ROUND_ROBIN', 'GROUPS', 'GROUPS_AND_BRACKET', 'POINTS_TABLE', 'BATTLE_ROYALE', 'CUSTOM']), legs: z.union([z.literal(1), z.literal(2)]).optional() }),
-  defaults: z.strictObject({ match: matchSchema, scoring: scoringSchema, classification: classificationSchema }),
+  defaults: z.strictObject({ match: matchSchema, scoring: scoringSchema, classification: classificationSchema, termination: terminationSchema.nullable().optional() }),
   phases: z.array(phaseSchema).max(64),
 });
 
@@ -99,12 +112,41 @@ const mergeDefined = <T extends Record<string, any>>(base: T, override?: Partial
   return result as T;
 };
 
+const defaultTermination: import('../interfaces/competitive-domain.js').TerminationConfig = {
+  timeLimitMinutes: null,
+  timeLimitOutcome: 'HIGHER_SCORE',
+  allowForfeit: true,
+  allowDisqualification: true,
+  allowArbitralDecision: false,
+  maxAdditionalUnits: 0,
+};
+
+/**
+ * Resolve one termination layer without collapsing the three states:
+ * undefined = inherit, null = explicit absence/reset, object = override.
+ */
+const resolveTerminationLayer = (
+  inherited: import('../interfaces/competitive-domain.js').TerminationConfig,
+  override?: Partial<import('../interfaces/competitive-domain.js').TerminationConfig> | null,
+) => {
+  if (override === null) return { ...defaultTermination };
+  // Phase/round subdocuments historically materialize nullable fields as null.
+  // Those field-level nulls mean "no override"; the container-level null above
+  // remains the explicit reset requested by the competitive contract.
+  const defined = override ? Object.fromEntries(Object.entries(override).filter(([, value]) => value !== null)) : undefined;
+  return mergeDefined(inherited, defined);
+};
+
 export function validateCompetitiveConfig(input: unknown): { config?: CompetitiveConfig; issues: CompetitiveConfigIssue[] } {
   const parsed = competitiveConfigSchema.safeParse(input);
   if (!parsed.success) return { issues: parsed.error.issues.map((item) => issue('INVALID_SCHEMA', item.path.join('.'), item.message)) };
   const config = parsed.data as CompetitiveConfig;
   const issues: CompetitiveConfigIssue[] = [];
   const phaseIds = new Set<string>();
+  const validateUniqueTieBreakers = (values: string[], path: string) => {
+    const normalized = values.map((value) => String(value).trim().toUpperCase());
+    if (new Set(normalized).size !== normalized.length) issues.push(issue('DUPLICATE_TIEBREAKER', path, 'Los criterios de desempate no pueden repetirse.'));
+  };
 
   if (config.participant.kind === 'TEAM' && !config.team) issues.push(issue('TEAM_CONFIG_REQUIRED', 'team', 'Las competiciones por equipos requieren team.'));
   if (config.participant.kind === 'INDIVIDUAL' && config.team) issues.push(issue('TEAM_CONFIG_NOT_ALLOWED', 'team', 'Una competición individual no debe contener configuración de equipo.'));
@@ -112,15 +154,23 @@ export function validateCompetitiveConfig(input: unknown): { config?: Competitiv
   if (config.defaults.match.seriesFormat === 'BO3' && config.defaults.match.winsRequired !== 2) issues.push(issue('BO3_WINS_REQUIRED', 'defaults.match.winsRequired', 'BO3 requiere dos victorias.'));
   if (config.defaults.match.seriesFormat === 'BO5' && config.defaults.match.winsRequired !== 3) issues.push(issue('BO5_WINS_REQUIRED', 'defaults.match.winsRequired', 'BO5 requiere tres victorias.'));
   if ((config.format.kind === 'BATTLE_ROYALE' || config.defaults.scoring.mode === 'BATTLE_ROYALE_POINTS') && config.defaults.match.competitorsPerMatch < 3) issues.push(issue('BATTLE_ROYALE_MIN_COMPETITORS', 'defaults.match.competitorsPerMatch', 'Battle Royale requiere al menos tres competidores por partida.'));
-  if (config.defaults.scoring.mode === 'BATTLE_ROYALE_POINTS' && !config.defaults.scoring.pointsByPlacement) issues.push(issue('BATTLE_ROYALE_PLACEMENT_POINTS_REQUIRED', 'defaults.scoring.pointsByPlacement', 'Battle Royale requiere puntos por posición configurados.'));
+  if (config.defaults.scoring.mode === 'BATTLE_ROYALE_POINTS' && !config.defaults.scoring.pointsByPlacement) issues.push(issue('BATTLE_ROYALE_PLACEMENT_POINTS_REQUIRED', 'defaults.scoring.pointsByPlacement', 'Battle Royale requiere una tabla de posiciones, aunque puede completarse por etapas.'));
   if (config.defaults.scoring.mode === 'CUMULATIVE_POINTS' && !config.defaults.scoring.pointsByPlacement && !config.defaults.scoring.points) issues.push(issue('CUMULATIVE_POINTS_RULES_REQUIRED', 'defaults.scoring', 'La puntuación acumulada requiere reglas de puntos.'));
 
+  validateUniqueTieBreakers(config.defaults.classification.tieBreakers, 'defaults.classification.tieBreakers');
   for (const phase of config.phases) {
     if (phaseIds.has(phase.id)) issues.push(issue('DUPLICATE_PHASE_ID', `phases.${phase.id}`, 'El identificador de fase está repetido.'));
     phaseIds.add(phase.id);
     if (phase.kind === 'GROUPS' && (!phase.groupCount || !phase.qualifiedPerGroup)) issues.push(issue('GROUP_CONFIGURATION_REQUIRED', `phases.${phase.id}`, 'Una fase de grupos requiere cantidad de grupos y clasificados por grupo.'));
     if ((phase.kind === 'LOBBY' || phase.kind === 'POINTS_TABLE') && Number(phase.match?.competitorsPerMatch || config.defaults.match.competitorsPerMatch) < 2) issues.push(issue('MULTI_COMPETITOR_CAPACITY_INVALID', `phases.${phase.id}.match.competitorsPerMatch`, 'La fase requiere al menos dos competidores por partida.'));
+    if (config.format.kind === 'BATTLE_ROYALE' && phase.kind === 'LOBBY') {
+      const seriesFormat = phase.match?.seriesFormat || config.defaults.match.seriesFormat;
+      if (['BO3', 'BO5'].includes(seriesFormat)) issues.push(issue('BATTLE_ROYALE_SERIES_NOT_ALLOWED', `phases.${phase.id}.match.seriesFormat`, 'Battle Royale no utiliza series BO3 ni BO5.'));
+      if (!phase.scoredMatches && !phase.match?.roundsScorable) issues.push(issue('BATTLE_ROYALE_SCORED_MATCHES_REQUIRED', `phases.${phase.id}.scoredMatches`, 'Indica cuántas partidas puntuables tendrá cada lobby.'));
+      if (!config.defaults.classification.tieBreakers.length && !phase.classification?.tieBreakers?.length) issues.push(issue('BATTLE_ROYALE_TIEBREAKERS_REQUIRED', `phases.${phase.id}.classification.tieBreakers`, 'Battle Royale requiere criterios de desempate explícitos.'));
+    }
     if (phase.kind === 'GROUPS' && phase.groupCapacity && phase.groupCount && phase.groupCapacity * phase.groupCount < Number(config.participant.maxEntries || 0)) issues.push(issue('GROUP_CAPACITY_TOO_SMALL', `phases.${phase.id}.groupCapacity`, 'La capacidad declarada de los grupos no cubre la selección máxima.'));
+    if (phase.classification?.tieBreakers?.length) validateUniqueTieBreakers(phase.classification.tieBreakers, `phases.${phase.id}.classification.tieBreakers`);
     const roundIds = new Set<string>();
     for (const round of phase.rounds || []) {
       if (roundIds.has(round.id)) issues.push(issue('DUPLICATE_ROUND_ID', `phases.${phase.id}.rounds.${round.id}`, 'El identificador de ronda está repetido en la fase.'));
@@ -142,9 +192,13 @@ export function resolveEffectivePhaseConfig(config: CompetitiveConfig, phaseId: 
   const round = roundId ? phase.rounds?.find((item) => item.id === roundId) : undefined;
   if (roundId && !round) throw new Error(`Ronda no encontrada: ${phaseId}/${roundId}`);
   const match = mergeDefined(mergeDefined(config.defaults.match, phase.match), round?.match);
+  if (phase.kind === 'LOBBY' && phase.lobbySize) match.competitorsPerMatch = phase.lobbySize;
   const scoring = mergeDefined(mergeDefined(config.defaults.scoring, phase.scoring), round?.scoring);
   const classification = mergeDefined(mergeDefined(config.defaults.classification, phase.classification), round?.classification);
-  return { phaseId, roundId, match, scoring, classification, durationMinutes: round?.durationMinutes ?? match.durationMinutes ?? null };
+  const termination = resolveTerminationLayer(defaultTermination, config.defaults.termination);
+  const phaseTermination = resolveTerminationLayer(termination, phase.termination);
+  const effectiveTermination = resolveTerminationLayer(phaseTermination, round?.termination);
+  return { phaseId, roundId, match, scoring, classification, termination: effectiveTermination, durationMinutes: round?.durationMinutes ?? match.durationMinutes ?? null };
 }
 
 export type LegacyTournamentConfigInput = {
@@ -161,10 +215,10 @@ export function adaptLegacyTournamentConfig(input: LegacyTournamentConfigInput):
   const participantConfig = legacy.participantConfig || {};
   const scoringConfig = legacy.scoringConfig || {};
   const kind = input.modality === 'TEAM' ? 'TEAM' : 'INDIVIDUAL';
-  const seriesFormat = defaults.bestOf === 3 ? 'BO3' : defaults.bestOf === 5 ? 'BO5' : 'BO1';
   const formatKind = (input.tournamentFormat || 'SINGLE_ELIMINATION') as CompetitiveConfig['format']['kind'];
   const battleRoyaleScoring = input.scoringEngine === 'BATTLE_ROYALE_POINTS';
   const battleRoyale = formatKind === 'BATTLE_ROYALE' || battleRoyaleScoring;
+  const seriesFormat = battleRoyale ? 'POINTS_WINDOW' : defaults.bestOf === 3 ? 'BO3' : defaults.bestOf === 5 ? 'BO5' : 'BO1';
   const phaseKind = formatKind === 'GROUPS' || formatKind === 'GROUPS_AND_BRACKET' ? 'GROUPS' : formatKind === 'DOUBLE_ELIMINATION' ? 'DOUBLE_ELIMINATION' : formatKind === 'BATTLE_ROYALE' ? 'LOBBY' : formatKind === 'POINTS_TABLE' ? 'POINTS_TABLE' : formatKind === 'ROUND_ROBIN' ? 'ROUND_ROBIN' : 'BRACKET';
   const mainPhase: any = { id: 'main', kind: phaseKind, order: 1, groupCount: legacy.groupCount || (phaseKind === 'GROUPS' ? 2 : null), groupCapacity: legacy.groupCapacity || null, qualifiedPerGroup: legacy.qualifiedPerGroup || 1, lobbySize: legacy.lobbySize || null, scoredMatches: legacy.scoredMatches || null, grandFinalReset: Boolean(legacy.grandFinalReset), bracket: formatKind === 'DOUBLE_ELIMINATION' ? 'UPPER_LOWER' : 'SINGLE' };
   const phases: any[] = formatKind === 'GROUPS_AND_BRACKET' ? [mainPhase, { id: 'bracket', kind: 'BRACKET', order: 2, source: { type: 'GROUP_POSITION', count: (legacy.qualifiedPerGroup || 1) * (legacy.groupCount || 2) } }] : [mainPhase];
