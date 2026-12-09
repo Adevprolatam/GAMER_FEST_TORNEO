@@ -16,6 +16,8 @@
     "audit:tournament-config": "tsx database/audit-tournament-config.ts",
     "audit:competitive-foundations": "tsx database/audit-competitive-foundations.ts",
     "audit:game-lifecycle": "tsx database/audit-game-lifecycle.ts",
+    "audit:gamerfest-bootstrap": "tsx database/audit-gamerfest-bootstrap.ts",
+    "gamerfest:bootstrap": "tsx database/bootstrap-gamerfest-2026.ts",
     "verify:competitive-foundations": "tsx database/verify-competitive-foundations.ts",
     "verify:competitive-publication": "tsx database/verify-competitive-publication.ts",
     "repair:tournament-quota-index": "tsx database/repair-tournament-quota-index.ts",

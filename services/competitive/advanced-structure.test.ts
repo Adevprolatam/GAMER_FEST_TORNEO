@@ -17,10 +17,11 @@ describe('advanced competitive structure', () => {
     expect(generated.draft.nodes.flatMap((node) => node.slots).some((item) => item.source.type === 'BYE')).toBe(false);
   });
 
-  it('creates a BYE only for the unmatched competitor in an odd single-elimination field', () => {
+  it('uses a preliminary match and direct pass for an odd single-elimination field', () => {
     const config = base('SINGLE_ELIMINATION', { id: 'bracket', kind: 'BRACKET', order: 1, distribution: 'BALANCED' });
     const generated = generateSingleElimination(competitors(5), config);
-    expect(generated.draft.nodes.filter((node) => node.type === 'BYE')).toHaveLength(1);
+    expect(generated.draft.nodes.filter((node) => node.roundIndex === 0)).toHaveLength(1);
+    expect(generated.draft.nodes.filter((node) => node.roundIndex === 0).flatMap((node) => node.slots).some((slot) => slot.source.type === 'BYE')).toBe(false);
   });
 
   it('distributes groups canonically and reproducibly without duplicate pairings', () => {

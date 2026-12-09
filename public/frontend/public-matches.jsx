@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { demoBattleRoyale, demoMatches, demoStandings } from './public-match-mocks.js';
 import { TournamentBracket } from './tournament-bracket.jsx';
-import { createBracketScenario, createPublicBracketData } from './tournament-bracket-adapter.js';
+import { createBracketScenario, createPublicBracketViews } from './tournament-bracket-adapter.js';
 import './public-provisional.css';
+import './public-bracket.css';
 
 const statusText = { SCHEDULED: 'Por comenzar', PREPARING: 'En preparación', IN_PROGRESS: 'En vivo', APPEAL: 'En revisión', FINISHED: 'Finalizado', CANCELLED: 'Cancelado' };
 const statusClass = (status) => `match-status match-${String(status || 'UNKNOWN').toLowerCase()}`;
@@ -84,18 +85,18 @@ export function MatchesPanel({ game, competition, demo = false }) {
   return <MatchesList matches={matches} demo={demo} />;
 }
 
-function PublicEliminationBracket({ matches, participantCount }) {
-  const bracketData = useMemo(() => createPublicBracketData(matches, participantCount), [matches, participantCount]);
+function PublicEliminationBracket({ matches, participantCount, format }) {
+  return <PublicAlignedEliminationBracket matches={matches} participantCount={participantCount} format={format} />;
+}
+
+function PublicPreliminaryRound({ matches }) {
+  return <section className="public-preliminary-round"><header><div><span className="eyebrow">FASE PRELIMINAR</span><h4>{'Clasificaci\u00f3n a la llave principal'}</h4></div><strong>{matches.length} partidas</strong></header><div className="public-preliminary-grid">{matches.map((match) => { const competitors = [...(match.competitors || [])].sort((a, b) => Number(a.slot || 0) - Number(b.slot || 0)); const winnerKey = match.result?.winnerCompetitorKeys?.[0] || competitors.find((competitor) => competitor.displayName === match.winner)?.competitorKey; return <article className="public-preliminary-match" key={match.id}><div className="public-preliminary-match-head"><span>Partida {String(match.number || '').padStart(2, '0')}</span><small>{statusText[match.status] || 'Pendiente'}</small></div>{competitors.map((competitor, index) => <div className={`public-preliminary-slot ${winnerKey && winnerKey === competitor.competitorKey ? 'is-winner' : ''}`} key={`${match.id}-${competitor.slot ?? index}`}><span>{competitor.displayName || 'Participante pendiente'}</span><b>{competitor.score ?? match.result?.scores?.[competitor.competitorKey] ?? '\u2014'}</b></div>)}</article>; })}</div></section>;
+}
+
+function PublicAlignedEliminationBracket({ matches, participantCount, format }) {
+  const views = useMemo(() => createPublicBracketViews(matches, participantCount, format), [matches, participantCount, format]);
   const byeTotal = matches.flatMap((match) => match.competitors || []).filter((competitor) => competitor?.source?.type === 'BYE').length;
-  return <section className="public-elimination-bracket"><header className="public-bracket-heading"><div><span className="eyebrow">CUADRO OFICIAL</span><h3>Eliminación directa</h3><p>{participantCount} jugadores · {byeTotal} pases automáticos · ganadores avanzan a la siguiente ronda.</p></div><strong>{matches.length} partidas</strong></header><TournamentBracket data={bracketData} /></section>;
-  /* Legacy grid retained below only as historical reference. */
-  const grouped = new Map();
-  matches.forEach((match) => { const key = Number(match.roundIndex || 0); grouped.set(key, [...(grouped.get(key) || []), match]); });
-  const roundIndexes = [...grouped.keys()].sort((a, b) => a - b);
-  const totalRounds = roundIndexes.length;
-  const bracketSize = participantCount > 1 ? 2 ** Math.ceil(Math.log2(participantCount)) : 0;
-  const byeCount = Math.max(0, bracketSize - Number(participantCount || 0));
-  return <section className="public-elimination-bracket"><header className="public-bracket-heading"><div><span className="eyebrow">CUADRO OFICIAL</span><h3>Eliminación directa</h3><p>{participantCount} jugadores · {byeCount} pases automáticos · los ganadores avanzan a la siguiente ronda.</p></div><strong>{matches.length} partidas</strong></header><div className="public-bracket-scroll"><div className="public-bracket-board">{roundIndexes.map((roundIndex) => <section className="public-bracket-round" key={roundIndex}><h4>{publicRoundTitle(roundIndex, totalRounds)}</h4><div className="public-bracket-matches">{grouped.get(roundIndex).sort((a, b) => Number(a.number || 0) - Number(b.number || 0)).map((match) => <article className="public-bracket-match" key={match.id}><header><span>Partida {String(match.number || '').padStart(2, '0')}</span><small>{statusText[match.status] || 'Pendiente'}</small></header>{[match.sideA, match.sideB].map((side, index) => <div className={`public-bracket-slot ${match.winner && match.winner === side?.name ? 'is-winner' : ''}`} key={`${match.id}-${index}`}><span>{side?.name || 'Participante pendiente'}</span><b>{side?.score ?? '—'}</b></div>)}</article>)}</div></section>)}</div></div></section>;
+  return <section className="public-elimination-bracket"><header className="public-bracket-heading"><div><span className="eyebrow">CUADRO OFICIAL</span><h3>{'Eliminaci\u00f3n directa'}</h3><p>{participantCount} jugadores · {views.preliminary.length} partidas preliminares · {byeTotal} pases automáticos.</p></div><strong>{matches.length} partidas</strong></header>{views.preliminary.length > 0 && <PublicPreliminaryRound matches={views.preliminary} />}{views.bracket.matches.length > 0 && <TournamentBracket data={views.bracket} />}</section>;
 }
 
 export function StandingsPanel({ game, competition }) {
@@ -113,7 +114,7 @@ export function StandingsPanel({ game, competition }) {
   useEffect(() => { if (!elimination || !game?.slug) return undefined; const apiBasePath = window.location.pathname.startsWith('/juegos') ? '/juegos' : ''; const query = competition?.id ? `?competitionId=${encodeURIComponent(competition.id)}` : ''; setBracketMatches(null); fetch(`${apiBasePath}/api/v1/public/games/${encodeURIComponent(game.slug)}/matches${query}`).then((response) => response.json()).then((body) => setBracketMatches(body.data || [])).catch(() => setBracketMatches([])); return undefined; }, [elimination, game?.slug, competition?.id]);
   useEffect(() => { if (elimination || !game?.slug || !competition?.id) return undefined; const apiBasePath = window.location.pathname.startsWith('/juegos') ? '/juegos' : ''; const query = `?competitionId=${encodeURIComponent(competition.id)}`; fetch(`${apiBasePath}/api/v1/public/games/${encodeURIComponent(game.slug)}/standings${query}`).then((response) => response.json()).then((body) => setRows(body.data || [])).catch(() => setRows([])); return undefined; }, [elimination, game?.slug, competition?.id]);
   if (!competition) return <div className="detail-empty"><span className="empty-mark">—</span><h3>La clasificación todavía no está disponible</h3><p>El cuadro o la tabla aparecerán cuando exista una competición publicada.</p></div>;
-  if (elimination) { if (bracketMatches === null) return <div className="participant-loading">Cargando cuadro oficial…</div>; if (!bracketMatches.length) return <div className="detail-empty"><span className="empty-mark">◌</span><h3>El cuadro todavía no está disponible</h3><p>Los enfrentamientos aparecerán cuando el organizador publique la estructura.</p></div>; const participantCount = Number(competition?.modality === 'TEAM' ? game?.enrollment?.team : game?.enrollment?.individual) || 0; return <PublicEliminationBracket matches={bracketMatches} participantCount={participantCount} />; }
+  if (elimination) { if (bracketMatches === null) return <div className="participant-loading">Cargando cuadro oficial…</div>; if (!bracketMatches.length) return <div className="detail-empty"><span className="empty-mark">◌</span><h3>El cuadro todavía no está disponible</h3><p>Los enfrentamientos aparecerán cuando el organizador publique la estructura.</p></div>; const participantCount = Number(competition?.modality === 'TEAM' ? game?.enrollment?.team : game?.enrollment?.individual) || 0; return <PublicEliminationBracket matches={bracketMatches} participantCount={participantCount} format={format} />; }
   if (rows === null) return <div className="participant-loading">Cargando clasificación…</div>;
   if (!rows.length) return <div className="detail-empty"><span className="empty-mark">◌</span><h3>La clasificación todavía no está disponible</h3><p>La tabla se mostrará cuando existan resultados oficiales publicados.</p></div>;
   return <div className="standings-table public-results-table"><div className="standings-head"><span>#</span><span>Competidor</span><span>PJ</span><span>PG</span><span>PE</span><span>PP</span><span>Dif.</span><span>PTS</span></div>{rows.map((row, index) => <div className="standing-row" key={row.competitorKey || row.name}><b>{row.position || index + 1}</b><strong>{row.name}{row.unresolvedTie ? ' · empate pendiente' : ''}</strong><span>{row.played}</span><span>{row.wins}</span><span>{row.draws ?? 0}</span><span>{row.losses}</span><span>{row.mapDifference > 0 ? `+${row.mapDifference}` : row.mapDifference}</span><b>{row.points}</b></div>)}</div>;

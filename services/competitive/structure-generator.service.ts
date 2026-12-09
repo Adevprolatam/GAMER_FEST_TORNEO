@@ -37,78 +37,82 @@ export function generateSingleElimination(selected: SelectedCompetitor[], config
   if (selected.length < 2) throw new Error('SINGLE_ELIMINATION_REQUIRES_TWO_COMPETITORS');
   const phase = phaseFor(config, 'BRACKET');
   const bracketSelected = bracketOrder(selected, phase);
-  let totalRounds = 1;
-  let remainingCompetitors = bracketSelected.length;
-  while (remainingCompetitors > 1) {
-    remainingCompetitors = Math.ceil(remainingCompetitors / 2);
-    totalRounds += 1;
-  }
+  const technicalSize = 2 ** Math.ceil(Math.log2(bracketSelected.length));
+  const mainBracketSize = technicalSize / 2;
+  const preliminaryCount = bracketSelected.length > mainBracketSize ? bracketSelected.length - mainBracketSize : 0;
   const nodes: CompetitiveDraftNode[] = [];
   const edges: CompetitiveDraftEdge[] = [];
   const assignments: CompetitiveDraftAssignment[] = [];
-  let previous: Array<{ node: CompetitiveDraftNode; autoAdvanceKey: string | null }> = [];
+  type SourceRef = { source: DraftSlotSource; node?: CompetitiveDraftNode };
+  const mainEntrants: SourceRef[] = [];
 
-  for (let roundIndex = 0; roundIndex < totalRounds; roundIndex += 1) {
-    const current: Array<{ node: CompetitiveDraftNode; autoAdvanceKey: string | null }> = [];
-    const effective = effectiveFor(config, phase.id, roundIndex);
-    const matchCount = roundIndex === 0 ? Math.ceil(bracketSelected.length / 2) : Math.ceil(previous.length / 2);
-    let participantIndex = 0;
+  for (let index = 0; index < preliminaryCount; index += 1) {
+    const left = bracketSelected[index * 2];
+    const right = bracketSelected[index * 2 + 1];
+    const node: CompetitiveDraftNode = {
+      id: `${phase.id}-preliminary-m${index + 1}`,
+      type: 'MATCH',
+      phaseId: phase.id,
+      roundIndex: 0,
+      roundId: phase.rounds?.find((round) => round.order === 1)?.id || null,
+      number: index + 1,
+      label: `Preliminar ${index + 1}`,
+      x: 34,
+      y: 36 + index * 190,
+      slots: [slot(0, participantSource(left.competitorKey)), slot(1, participantSource(right.competitorKey))],
+      scheduleDraft: null,
+      status: 'READY',
+    };
+    nodes.push(node);
+    assignments.push({ nodeId: node.id, slot: 0, competitorKey: left.competitorKey }, { nodeId: node.id, slot: 1, competitorKey: right.competitorKey });
+    mainEntrants.push({ source: { type: 'MATCH_WINNER', nodeId: node.id }, node });
+  }
+
+  bracketSelected.slice(preliminaryCount * 2).forEach((competitor) => {
+    const source = participantSource(competitor.competitorKey);
+    mainEntrants.push({ source });
+  });
+
+  let previous = mainEntrants;
+  const mainRounds = Math.log2(mainBracketSize);
+  for (let mainRound = 0; mainRound < mainRounds; mainRound += 1) {
+    const current: SourceRef[] = [];
+    const roundIndex = mainRound + (preliminaryCount > 0 ? 1 : 0);
+    const matchCount = previous.length / 2;
     for (let matchIndex = 0; matchIndex < matchCount; matchIndex += 1) {
-      const left = roundIndex === 0 ? null : previous[matchIndex * 2];
-      const right = roundIndex === 0 ? null : previous[matchIndex * 2 + 1];
-      // When a round has an odd number of entrants, the last entrant advances
-      // directly. Keeping the previous node avoids creating a fake BYE match.
-      if (roundIndex > 0 && !right) {
-        if (left) current.push(left);
-        continue;
-      }
+      const left = previous[matchIndex * 2];
+      const right = previous[matchIndex * 2 + 1];
       const id = `${phase.id}-r${roundIndex + 1}-m${matchIndex + 1}`;
-      const sources: DraftSlotSource[] = roundIndex === 0
-        ? [
-          bracketSelected[participantIndex] ? participantSource(bracketSelected[participantIndex].competitorKey) : { type: 'EMPTY' },
-          bracketSelected[participantIndex + 1]
-            ? participantSource(bracketSelected[participantIndex + 1].competitorKey)
-            : bracketSelected.length % 2 === 1 ? { type: 'BYE' } : { type: 'EMPTY' },
-        ]
-        : [
-          left?.autoAdvanceKey ? { type: 'BYE', competitorKey: left.autoAdvanceKey, nodeId: left.node.id } : { type: 'MATCH_WINNER', nodeId: left?.node.id || null },
-          right?.autoAdvanceKey ? { type: 'BYE', competitorKey: right.autoAdvanceKey, nodeId: right.node.id } : { type: 'MATCH_WINNER', nodeId: right?.node.id || null },
-        ];
-      if (roundIndex === 0) participantIndex += sources.filter((source) => source.type === 'PARTICIPANT').length;
-      const realKeys = sources.map((source) => source.competitorKey).filter(Boolean) as string[];
-      const hasPlayableMatch = realKeys.length === 2 || sources.some((source) => source.type === 'MATCH_WINNER');
-      const isBye = realKeys.length <= 1 && !sources.some((source) => source.type === 'MATCH_WINNER');
       const node: CompetitiveDraftNode = {
         id,
-        type: isBye ? 'BYE' : 'MATCH',
+        type: 'MATCH',
         phaseId: phase.id,
         roundIndex,
         roundId: phase.rounds?.find((round) => round.order === roundIndex + 1)?.id || null,
         number: matchIndex + 1,
-        label: `${roundLabel(roundIndex, totalRounds)} ${matchIndex + 1}`,
+        label: `${roundLabel(roundIndex, mainRounds + (preliminaryCount > 0 ? 1 : 0))} ${matchIndex + 1}`,
         x: 34 + roundIndex * 300,
         y: 36 + matchIndex * 190,
-        slots: sources.map((source, index) => slot(index, source)),
+        slots: [slot(0, left.source), slot(1, right.source)],
         scheduleDraft: null,
-        status: isBye ? 'BYE' : hasPlayableMatch ? 'READY' : 'PENDING',
+        status: 'READY',
       };
       nodes.push(node);
-      const autoAdvanceKey = isBye ? realKeys[0] || null : null;
-      current.push({ node, autoAdvanceKey });
-      sources.forEach((source, index) => { if (source.type === 'PARTICIPANT' && source.competitorKey) assignments.push({ nodeId: node.id, slot: index, competitorKey: source.competitorKey }); });
-      if (roundIndex > 0) {
-        const left = previous[matchIndex * 2];
-        const right = previous[matchIndex * 2 + 1];
-        if (left && !left.autoAdvanceKey) edges.push({ fromNodeId: left.node.id, fromSlot: 'WINNER', toNodeId: node.id, toSlot: 0 });
-        if (right && !right.autoAdvanceKey) edges.push({ fromNodeId: right.node.id, fromSlot: 'WINNER', toNodeId: node.id, toSlot: 1 });
-      }
+      if (left.node) edges.push({ fromNodeId: left.node.id, fromSlot: 'WINNER', toNodeId: node.id, toSlot: 0 });
+      if (right.node) edges.push({ fromNodeId: right.node.id, fromSlot: 'WINNER', toNodeId: node.id, toSlot: 1 });
+      if (left.source.type === 'PARTICIPANT' && left.source.competitorKey) assignments.push({ nodeId: node.id, slot: 0, competitorKey: left.source.competitorKey });
+      if (right.source.type === 'PARTICIPANT' && right.source.competitorKey) assignments.push({ nodeId: node.id, slot: 1, competitorKey: right.source.competitorKey });
+      current.push({ source: { type: 'MATCH_WINNER', nodeId: node.id }, node });
     }
     previous = current;
   }
 
   const draft: CompetitiveDraft = { schemaVersion: 1, configurationVersion: config.schemaVersion, phaseInstances: phaseInstance(phase), nodes, edges, assignments };
   const effectiveConfigurations: Record<string, EffectivePhaseConfig> = {};
-  for (let index = 0; index < totalRounds; index += 1) effectiveConfigurations[`r${index + 1}`] = effectiveFor(config, phase.id, index);
+  for (let index = 0; index < nodes.length; index += 1) {
+    const roundIndex = nodes[index].roundIndex;
+    if (!effectiveConfigurations[`r${roundIndex + 1}`]) effectiveConfigurations[`r${roundIndex + 1}`] = effectiveFor(config, phase.id, roundIndex);
+  }
   return { draft, effectiveConfigurations };
 }
 

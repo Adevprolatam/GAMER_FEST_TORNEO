@@ -19,7 +19,7 @@ describe('competitive engine integration contracts', () => {
   it.each([2, 3, 4, 5, 6, 7, 8, 9, 16, 32, 64])('generates a deterministic elimination structure for %s competitors', (count) => {
     const selected = Array.from({ length: count }, (_, index) => competitor(index + 1));
     const generated = generateInitialStructure(selected, config('SINGLE_ELIMINATION'));
-    expect(generated.draft.nodes.length).toBe(count - (count % 2 === 0 ? 1 : 0));
+    expect(generated.draft.nodes.length).toBe(count - 1);
     expect(new Set(generated.draft.nodes.map((node) => node.id)).size).toBe(generated.draft.nodes.length);
     expect(generated.draft.assignments.map((item) => item.competitorKey)).toEqual(selected.map((item) => item.competitorKey));
     expect(generated.draft.nodes.filter((node) => node.type === 'BYE').every((node) => node.status === 'BYE')).toBe(true);
@@ -34,13 +34,23 @@ describe('competitive engine integration contracts', () => {
     expect(generated.draft.assignments.map((item) => item.competitorKey)).toEqual(['TEAM:11', 'TEAM:12']);
   });
 
-  it('keeps an even first round free of BYEs and advances an odd leftover directly', () => {
+  it('uses preliminary matches and direct passes to fill the next power-of-two bracket', () => {
     const selected = Array.from({ length: 6 }, (_, index) => competitor(index + 1));
     const generated = generateInitialStructure(selected, config('SINGLE_ELIMINATION'));
     const firstRound = generated.draft.nodes.filter((node) => node.roundIndex === 0);
-    expect(firstRound.filter((node) => node.type === 'MATCH' && node.slots.every((slot) => slot.source.type === 'PARTICIPANT')).length).toBe(3);
+    expect(firstRound.filter((node) => node.type === 'MATCH' && node.slots.every((slot) => slot.source.type === 'PARTICIPANT')).length).toBe(2);
     expect(firstRound.filter((node) => node.type === 'BYE')).toHaveLength(0);
-    expect(generated.draft.nodes.filter((node) => node.roundIndex === 1 && node.type === 'MATCH')).toHaveLength(1);
+    expect(generated.draft.nodes.filter((node) => node.roundIndex === 1 && node.type === 'MATCH')).toHaveLength(2);
+    expect(generated.draft.nodes.filter((node) => node.roundIndex === 2 && node.type === 'MATCH')).toHaveLength(1);
+  });
+
+  it('creates six preliminary matches and twenty-six direct passes for thirty-eight competitors', () => {
+    const selected = Array.from({ length: 38 }, (_, index) => competitor(index + 1));
+    const generated = generateInitialStructure(selected, config('SINGLE_ELIMINATION'));
+    expect(generated.draft.nodes.filter((node) => node.roundIndex === 0)).toHaveLength(6);
+    expect(generated.draft.nodes.filter((node) => node.roundIndex === 1)).toHaveLength(16);
+    expect(generated.draft.assignments).toHaveLength(38);
+    expect(generated.draft.edges.filter((edge) => edge.fromNodeId.includes('preliminary'))).toHaveLength(6);
   });
 
   it('uses a stable seed for reproducible bracket draws', () => {

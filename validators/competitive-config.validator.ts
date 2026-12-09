@@ -54,9 +54,9 @@ const classificationSchema = z.strictObject({
 const partialRoundSchema = z.strictObject({
   id: z.string().trim().min(1).max(80),
   order: z.number().int().nonnegative(),
-  match: matchSchema.partial().optional(),
-  scoring: scoringSchema.partial().optional(),
-  classification: classificationSchema.partial().optional(),
+  match: matchSchema.partial().nullable().optional(),
+  scoring: scoringSchema.partial().nullable().optional(),
+  classification: classificationSchema.partial().nullable().optional(),
   termination: terminationSchema.partial().nullable().optional(),
   durationMinutes: z.number().positive().nullable().optional(),
 });
@@ -65,9 +65,9 @@ const phaseSchema = z.strictObject({
   id: z.string().trim().min(1).max(80),
   kind: z.enum(['BRACKET', 'GROUPS', 'ROUND_ROBIN', 'LOBBY', 'POINTS_TABLE', 'QUALIFICATION', 'DOUBLE_ELIMINATION']),
   order: z.number().int().nonnegative(),
-  match: matchSchema.partial().optional(),
-  scoring: scoringSchema.partial().optional(),
-  classification: classificationSchema.partial().optional(),
+  match: matchSchema.partial().nullable().optional(),
+  scoring: scoringSchema.partial().nullable().optional(),
+  classification: classificationSchema.partial().nullable().optional(),
   termination: terminationSchema.partial().nullable().optional(),
   rounds: z.array(partialRoundSchema).max(256).optional(),
   groupCount: z.number().int().positive().nullable().optional(),
@@ -101,11 +101,45 @@ export interface CompetitiveConfigIssue {
 
 const issue = (code: string, path: string, message: string, severity: 'ERROR' | 'WARNING' = 'ERROR'): CompetitiveConfigIssue => ({ code, path, message, severity });
 
+const normalizePersistedPhaseOptionals = (input: unknown): unknown => {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
+  const value: any = input;
+  if (!Array.isArray(value.phases)) return input;
+  const cleanObject = (object: Record<string, unknown>): Record<string, unknown> => {
+    const entries: Array<readonly [string, unknown]> = Object.entries(object).flatMap(([key, item]) => {
+      if (item === null) return [];
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        const nested: Record<string, unknown> = cleanObject(item as Record<string, unknown>);
+        return Object.keys(nested).length ? [[key, nested] as const] : [];
+      }
+      return [[key, item] as const];
+    });
+    return Object.fromEntries(entries);
+  };
+  const cleanLayer = (layer: unknown) => {
+    if (!layer || typeof layer !== 'object' || Array.isArray(layer)) return layer === null ? undefined : layer;
+    return cleanObject(layer as Record<string, unknown>);
+  };
+  return {
+    ...value,
+    phases: value.phases.map((phase: any) => ({
+      ...phase,
+      match: cleanLayer(phase.match),
+      scoring: cleanLayer(phase.scoring),
+      classification: cleanLayer(phase.classification),
+      rounds: Array.isArray(phase.rounds) ? phase.rounds.map((round: any) => ({ ...round, match: cleanLayer(round.match), scoring: cleanLayer(round.scoring), classification: cleanLayer(round.classification) })) : phase.rounds,
+    })),
+  };
+};
+
 const mergeDefined = <T extends Record<string, any>>(base: T, override?: Partial<T>): T => {
   if (!override) return { ...base };
   const result: Record<string, any> = { ...base };
   for (const [key, value] of Object.entries(override)) {
-    if (value === undefined) continue;
+    // Persisted phase/round subdocuments materialize nullable optional fields
+    // as null. A field-level null means "inherit"; an explicit termination
+    // container reset is handled separately by resolveTerminationLayer.
+    if (value === undefined || value === null) continue;
     if (value && typeof value === 'object' && !Array.isArray(value) && result[key] && typeof result[key] === 'object' && !Array.isArray(result[key])) result[key] = mergeDefined(result[key], value);
     else result[key] = value;
   }
@@ -138,7 +172,7 @@ const resolveTerminationLayer = (
 };
 
 export function validateCompetitiveConfig(input: unknown): { config?: CompetitiveConfig; issues: CompetitiveConfigIssue[] } {
-  const parsed = competitiveConfigSchema.safeParse(input);
+  const parsed = competitiveConfigSchema.safeParse(normalizePersistedPhaseOptionals(input));
   if (!parsed.success) return { issues: parsed.error.issues.map((item) => issue('INVALID_SCHEMA', item.path.join('.'), item.message)) };
   const config = parsed.data as CompetitiveConfig;
   const issues: CompetitiveConfigIssue[] = [];

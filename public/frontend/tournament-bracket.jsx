@@ -32,6 +32,7 @@ export function TournamentBracket({ data, onMatchSelect }) {
           }
         },
       });
+      rootRef.current?.parentElement?.scrollTo({ left: 0, top: 0, behavior: 'auto' });
     };
     render();
     return () => { disposed = true; rootRef.current?.replaceChildren(); };
